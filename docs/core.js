@@ -1,6 +1,6 @@
 // タイムコード計算、記録の統合、書き出し。画面には触れない。
 const Core = (() => {
-  const VERSION = '1.1.0'; // package.json と同じ値(npm run build が確かめる)
+  const VERSION = '1.1.1'; // package.json と同じ値(npm run build が確かめる)
   const FPS = {
     '29.97df': {label: '29.97 DF(ドロップ)', n: 30, rate: 30000 / 1001, drop: 2},
     '29.97':   {label: '29.97 NDF', n: 30, rate: 30000 / 1001, drop: 0},

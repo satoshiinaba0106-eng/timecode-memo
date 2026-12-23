@@ -223,11 +223,19 @@ const nowSlide = s => slides(s).at(-1)?.n ?? s.p0 ?? 1;
 function firstSlide(at) { // 収録が動き出したら、最初のスライドの開始を残す
   const s = S(); if (s.sl && running(s) && !slides(s).length) put(s, {id: uid(), k: 's', at, f: frameAt(s, at), n: nowSlide(s), t: []});
 }
+const UNDO = 10000; // この時間内の「戻る」は、押し間違いの取り消しとして扱う(「次へ」で戻す側は3秒。前を少し見せて進む講演があるため)
 function toSlide(n, at = Date.now()) {
   const s = S(), l = slides(s), a = l.at(-1), b = l.at(-2);
   if (n < 1 || n > 9999 || ended(s) || n === nowSlide(s)) return;
   if (!a && !running(s)) head(s, {p0: n}); // 開始前は、最初の番号を決めるだけ
-  else if (b && b.n === n && at - a.at < 3000) put(s, {...a, x: true}); // すぐ「戻る」= 押し間違いの取り消し
+  else if (b && b.n === n && at - a.at < (n < a.n ? UNDO : 3000)) { // すぐ「戻る」= 押し間違いの取り消し
+    put(s, {...a, x: true}); render();
+    if (!pending) toast(`スライド${a.n}を取り消しました`, n < a.n ? '本当に戻った' : '取り消さない', () => { // 講演者が実際に戻した場合
+      put(S(), {...a, x: false}); put(S(), {id: uid(), k: 's', at, f: frameAt(s, at), n, t: []}); render();
+    });
+    return;
+  }
+  else if (b && n > b.n && n < a.n && at - a.at < UNDO) put(s, {...a, n}); // 進めすぎを直した
   else if (b && at - a.at < 1000) put(s, {...a, n}); // 続けて押した = 途中のスライドは飛ばした
   else put(s, {id: uid(), k: 's', at, f: frameAt(s, at), n, t: []});
   render();
