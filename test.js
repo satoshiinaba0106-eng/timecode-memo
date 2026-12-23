@@ -38,3 +38,15 @@ assert.deepEqual(C.restore(C.backup([full, {id: 'd', del: true}])), [full]);
 assert.equal(C.restore('x'), null); assert.equal(C.restore('{"sessions":[]}'), null);
 for (const bad of [{id: '../x'}, {fps: 'constructor'}, {ev: {a: {}}}, {tags: []}, {title: 1}]) assert.deepEqual(C.restore(C.backup([{...full, ...bad}])), []);
 console.log('ok backup');
+// スライド番号
+const sl = {...full, sl: true, ev: {
+  s1: {id: 's1', k: 's', at: 0, f: 107892, n: 1, t: [], u: 1}, s2: {id: 's2', k: 's', at: 5000, f: 107892 + 150, n: 2, t: [], u: 1},
+  a: {id: 'a', at: 4000, f: 107892 + 120, e: null, t: ['ノイズ'], m: 'x', u: 1}, b: {id: 'b', at: 6000, f: 107892 + 180, e: null, t: [], m: '', u: 1}}};
+assert.deepEqual(C.rows(sl).map(r => r.slide), [1, 2]); assert.equal(C.events(sl).length, 2);
+assert.deepEqual(C.rows({...sl, ev: {...sl.ev, b: {...sl.ev.b, p: 7}}}).map(r => r.slide), [1, 7]);
+assert.deepEqual(C.slideRows(sl).map(r => [r.slide, r.tc, r.end]), [[1, '01:00:00;00', '01:00:05;00'], [2, '01:00:05;00', '']]);
+assert.equal(C.csv(sl).trim().split('\r\n').length, 5); assert(C.text(sl).includes('スライド1 ノイズ x'));
+assert(C.edl(sl).includes('|M:ノイズ スライド1 x ') && C.xmeml(sl).includes('<comment>スライド1 x</comment>'));
+assert.deepEqual(C.rows({...sl, sl: false}).map(r => r.slide), ['', '']); assert(!C.csv({...sl, sl: false}).includes('スライド'));
+assert.deepEqual(C.restore(C.backup([sl])), [sl]); assert.deepEqual(C.restore(C.backup([{...sl, ev: {s1: {...sl.ev.s1, n: '<b>'}}}])), []);
+console.log('ok slides');

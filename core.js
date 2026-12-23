@@ -1,6 +1,6 @@
 // タイムコード計算、記録の統合、書き出し。画面には触れない。
 const Core = (() => {
-  const VERSION = '1.0.0'; // package.json と同じ値(npm run build が確かめる)
+  const VERSION = '1.1.0'; // package.json と同じ値(npm run build が確かめる)
   const FPS = {
     '29.97df': {label: '29.97 DF(ドロップ)', n: 30, rate: 30000 / 1001, drop: 2},
     '29.97':   {label: '29.97 NDF', n: 30, rate: 30000 / 1001, drop: 0},
@@ -67,10 +67,20 @@ const Core = (() => {
     return {...newer(ha, hb), ev};
   }
 
-  const events = s => Object.values(s.ev).filter(e => !e.x).sort((a, b) => a.f - b.f || a.at - b.at);
+  const live = s => Object.values(s.ev).filter(e => !e.x);
+  const events = s => live(s).filter(e => e.k !== 's').sort((a, b) => a.f - b.f || a.at - b.at);
+  // スライド切り替え {k:'s', n:番号}。並びは実時刻(at)で決める。途中でカメラ合わせをしても順番が狂わない
+  const slides = s => live(s).filter(e => e.k === 's').sort((a, b) => a.at - b.at);
+  // その記録のときに映っていた番号。手で直した番号(p)があればそれを使う
+  const autoSlide = (s, e) => s.sl ? (slides(s).findLast(x => x.at <= e.at) ?? slides(s)[0])?.n ?? null : null;
+  const slideOf = (s, e) => e.p ?? autoSlide(s, e);
   function rows(s) {
-    return events(s).map((e, i) => ({no: i + 1, tc: toTC(e.f, s.fps),
+    return events(s).map((e, i) => ({no: i + 1, f: e.f, tc: toTC(e.f, s.fps), slide: slideOf(s, e) ?? '',
       end: e.e == null ? '' : e.e === -1 ? '(終わり未記録)' : toTC(e.e, s.fps), tags: e.t.join('、') || '未分類', memo: e.m || ''}));
+  }
+  function slideRows(s) {
+    if (!s.sl) return [];
+    return slides(s).map((x, i, l) => ({f: x.f, tc: toTC(x.f, s.fps), slide: x.n, end: l[i + 1] ? toTC(l[i + 1].f, s.fps) : ''}));
   }
   function info(s) {
     const c = {};
@@ -80,12 +90,14 @@ const Core = (() => {
   }
   const span = r => r.tc + (r.end ? ' 〜 ' + r.end : '');
   function text(s) {
-    const i = info(s);
-    return [i.title, ...i.meta.map(m => m.join(':')), '', ...rows(s).map(r => `${span(r)} ${r.tags}${r.memo ? ' ' + r.memo : ''}`)].join('\r\n') + '\r\n';
+    const i = info(s), sr = slideRows(s);
+    return [i.title, ...i.meta.map(m => m.join(':')), '', ...rows(s).map(r => `${span(r)}${r.slide !== '' ? ' スライド' + r.slide : ''} ${r.tags}${r.memo ? ' ' + r.memo : ''}`),
+      ...(sr.length ? ['', '■ スライドの切り替え', ...sr.map(r => `${r.tc} スライド${r.slide}`)] : [])].join('\r\n') + '\r\n';
   }
-  function csv(s) {
-    const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-    return '\ufeff' + [['No.', 'タイムコード', '終わり', '内容', 'メモ'], ...rows(s).map(r => [r.no, r.tc, r.end, r.tags, r.memo])].map(r => r.map(q).join()).join('\r\n') + '\r\n';
+  function csv(s) { // 切り替えも同じ表に時刻順で入れる(「内容」で絞り込める)
+    const q = v => '"' + String(v).replace(/"/g, '""') + '"', sl = !!s.sl;
+    const l = [...slideRows(s).map(r => ({...r, tags: 'スライド切り替え', memo: ''})), ...rows(s)].sort((a, b) => a.f - b.f);
+    return '\ufeff' + [['No.', 'タイムコード', '終わり', ...(sl ? ['スライド'] : []), '内容', 'メモ'], ...l.map((r, i) => [i + 1, r.tc, r.end, ...(sl ? [r.slide] : []), r.tags, r.memo])].map(r => r.map(q).join()).join('\r\n') + '\r\n';
   }
 
   // --- docx(無圧縮ZIP) ---
@@ -111,31 +123,37 @@ const Core = (() => {
   }
   // 編集ソフト用マーカー。Resolve は EDL、Premiere は FCP7 XML を読み込む。
   const MARK = ['Yellow', 'Cyan', 'Pink', 'Green', 'Sand', 'Blue', 'Cream', 'Red'];
-  const label = e => e.t.join('、') || '未分類';
-  function edl(s) {
+  // 出来事とスライド切り替えを、同じ形のマーカーにする
+  const evMarks = s => events(s).map(e => {
+    const p = slideOf(s, e), c = MARK[Math.max(0, s.tags.findIndex(t => t.n === e.t[0])) % 8];
+    return {f: e.f, e: e.e, name: e.t.join('、') || '未分類', note: [p != null ? 'スライド' + p : '', e.m].filter(Boolean).join(' '), c: e.t.length ? c : 'Cream'};
+  });
+  const slideMarks = s => slideRows(s).map(r => ({f: r.f, e: null, name: 'スライド' + r.slide, note: '', c: 'Lavender'}));
+  function edl(s, marks = evMarks(s)) {
     const tc = f => toTC(f, s.fps).replace(';', ':'), line = t => t.replace(/[|\r\n]+/g, ' ');
     return [`TITLE: ${line(info(s).title)}`, `FCM: ${FPS[s.fps].drop ? 'DROP FRAME' : 'NON-DROP FRAME'}`, '',
-      ...events(s).flatMap((e, i) => {
-        const a = tc(e.f), b = tc(e.f + 1), c = MARK[Math.max(0, s.tags.findIndex(t => t.n === e.t[0])) % 8];
+      ...marks.flatMap((m, i) => {
+        const a = tc(m.f), b = tc(m.f + 1);
         return [`${String(i + 1).padStart(3, '0')}  001      V     C        ${a} ${b} ${a} ${b}  `,
-          ` |C:ResolveColor${e.t.length ? c : 'Cream'} |M:${line(label(e) + (e.m ? ' ' + e.m : ''))} |D:${e.e > e.f ? e.e - e.f : 1}`, ''];
+          ` |C:ResolveColor${m.c} |M:${line(m.name + (m.note ? ' ' + m.note : ''))} |D:${m.e > m.f ? m.e - m.f : 1}`, ''];
       })].join('\r\n');
   }
   // 新しいシーケンスの先頭TC:経過方式は開始TC、現在時刻方式は最初の記録の「時」ちょうど
   function seqStart(s) {
-    const first = events(s)[0]?.f ?? s.start;
+    const fs = live(s).filter(e => s.sl || e.k !== 's').map(e => e.f), first = fs.length ? Math.min(...fs) : s.start;
     return s.mode === 'clock' ? parse(toTC(first, s.fps).slice(0, 2) + '000000', s.fps) : Math.min(s.start, first);
   }
-  function xmeml(s) {
+  function xmeml(s, marks = evMarks(s), title = info(s).title) {
     const x = t => String(t).replace(/[^\t\n\r\x20-\uffff]|[\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const {n, rate, drop} = FPS[s.fps], z = seqStart(s), ev = events(s);
+    const {n, rate, drop} = FPS[s.fps], z = seqStart(s);
     const r = `<rate><timebase>${n}</timebase><ntsc>${rate === n ? 'FALSE' : 'TRUE'}</ntsc></rate>`;
-    const len = Math.max(0, ...ev.map(e => Math.max(e.f, e.e ?? 0) - z)) + n * 60;
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4">\n<sequence id="sequence-1">\n<name>${x(info(s).title)}</name>\n<duration>${len}</duration>\n${r}\n<timecode>${r}<string>${toTC(z, s.fps)}</string><frame>${z}</frame><displayformat>${drop ? 'DF' : 'NDF'}</displayformat></timecode>\n<media><video><format><samplecharacteristics>${r}<width>1920</width><height>1080</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format><track></track></video><audio><track></track></audio></media>\n${ev.map(e => `<marker><name>${x(label(e))}</name><comment>${x(e.m || '')}</comment><in>${e.f - z}</in><out>${e.e > e.f ? e.e - z : -1}</out></marker>`).join('\n')}\n</sequence>\n</xmeml>\n`;
+    const len = Math.max(0, ...marks.map(m => Math.max(m.f, m.e ?? 0) - z)) + n * 60;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4">\n<sequence id="sequence-1">\n<name>${x(title)}</name>\n<duration>${len}</duration>\n${r}\n<timecode>${r}<string>${toTC(z, s.fps)}</string><frame>${z}</frame><displayformat>${drop ? 'DF' : 'NDF'}</displayformat></timecode>\n<media><video><format><samplecharacteristics>${r}<width>1920</width><height>1080</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format><track></track></video><audio><track></track></audio></media>\n${marks.map(m => `<marker><name>${x(m.name)}</name><comment>${x(m.note)}</comment><in>${m.f - z}</in><out>${m.e > m.f ? m.e - z : -1}</out></marker>`).join('\n')}\n</sequence>\n</xmeml>\n`;
   }
   function markers(s) {
-    const z = toTC(seqStart(s), s.fps);
-    return zip({'premiere_markers.xml': xmeml(s), 'davinci_markers.edl': edl(s), 'readme.txt': '\ufeff' + [
+    const z = toTC(seqStart(s), s.fps), sm = slideMarks(s);
+    return zip({'premiere_markers.xml': xmeml(s), 'davinci_markers.edl': edl(s),
+      ...(sm.length && {'premiere_slides.xml': xmeml(s, sm, info(s).title + ' スライド'), 'davinci_slides.edl': edl(s, sm)}), 'readme.txt': '\ufeff' + [
       info(s).title, `フレームレート:${FPS[s.fps].label}`, '',
       '■ Premiere Pro(premiere_markers.xml)',
       '1. 「マーカー」メニューの「コピー&ペーストにシーケンスマーカーを含める」をオンにする',
@@ -144,7 +162,8 @@ const Core = (() => {
       '■ DaVinci Resolve(davinci_markers.edl)',
       '1. タイムラインの開始タイムコードとフレームレートを、カメラの映像に合わせる',
       '2. メディアプールでタイムラインを右クリックし、「タイムライン」>「読み込み」>「EDLからのタイムラインマーカー」を選ぶ',
-      '3. davinci_markers.edl を選ぶ(タイムラインの範囲外のマーカーは入りません)', ''].join('\r\n')});
+      '3. davinci_markers.edl を選ぶ(タイムラインの範囲外のマーカーは入りません)', '',
+      ...(sm.length ? ['■ スライドの切り替え', 'premiere_slides.xml と davinci_slides.edl に入っています。必要なときだけ、同じ手順で読み込んでください。', ''] : [])].join('\r\n')});
   }
   // バックアップ。読み込むファイルは信用せず、形の合う収録だけを受け取る
   const backup = list => JSON.stringify({app: 'tcmemo', format: 1, version: VERSION, sessions: list.filter(s => !s.del)});
@@ -152,10 +171,10 @@ const Core = (() => {
     let d; try { d = JSON.parse(str); } catch { return null; }
     if (d?.app !== 'tcmemo' || !Array.isArray(d.sessions)) return null;
     const id = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v), num = Number.isFinite, t = v => typeof v === 'string';
-    const okEv = (e, k) => e && e.id === k && id(k) && num(e.f) && num(e.at) && num(e.u) && (e.e == null || num(e.e)) && Array.isArray(e.t) && e.t.every(t);
+    const okEv = (e, k) => e && e.id === k && id(k) && num(e.f) && num(e.at) && num(e.u) && (e.e == null || num(e.e)) && (e.p == null || num(e.p)) && (e.k == null || (e.k === 's' && num(e.n))) && Array.isArray(e.t) && e.t.every(t);
     const nul = v => v == null || num(v);
     return d.sessions.filter(s => s && id(s.id) && Object.hasOwn(FPS, s.fps) && ['rec', 'clock'].includes(s.mode) && [s.at, s.u, s.start, s.base].every(num)
-      && nul(s.anchor) && nul(s.stopAt) && nul(s.off) && t(s.title) && t(s.who) && t(s.date) && Array.isArray(s.tags) && s.tags.length && s.tags.every(x => x && t(x.n))
+      && nul(s.anchor) && nul(s.stopAt) && nul(s.off) && nul(s.p0) && t(s.title) && t(s.who) && t(s.date) && Array.isArray(s.tags) && s.tags.length && s.tags.every(x => x && t(x.n))
       && s.ev && typeof s.ev === 'object' && Object.entries(s.ev).every(([k, e]) => okEv(e, k)));
   }
   function docx(s) {
@@ -164,19 +183,22 @@ const Core = (() => {
     const esc = t => String(t).replace(/[^\t\n\r\x20-\uffff]|[\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const run = (t, pr = '') => `<w:r>${pr && `<w:rPr>${pr}</w:rPr>`}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
     const para = (t, st) => `<w:p>${st ? `<w:pPr><w:pStyle w:val="${st}"/></w:pPr>` : ''}${t}</w:p>`;
-    const w = [620, 1650, 1900, 2300, 3168], i = info(s), rs = rows(s);
-    const row = (cells, head) => `<w:tr><w:trPr><w:cantSplit/>${head ? '<w:tblHeader/>' : ''}</w:trPr>` + cells.map((c, j) =>
+    const i = info(s), rs = rows(s), sr = slideRows(s), sl = !!s.sl;
+    const row = (w, cells, head) => `<w:tr><w:trPr><w:cantSplit/>${head ? '<w:tblHeader/>' : ''}</w:trPr>` + cells.map((c, j) =>
       `<w:tc><w:tcPr><w:tcW w:w="${w[j]}" w:type="dxa"/>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="E4E4E4"/>' : ''}</w:tcPr>${para(run(c, head ? '<w:b/>' : ''))}</w:tc>`).join('') + '</w:tr>';
     const edge = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(e => `<w:${e} w:val="single" w:sz="4" w:space="0" w:color="A0A0A0"/>`).join('');
-    const table = `<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>${edge}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${w.map(x => `<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>${row(['No.', 'タイムコード', '終わり', '内容', 'メモ'], true)}${rs.map(r => row([r.no, r.tc, r.end, r.tags, r.memo])).join('')}</w:tbl>`;
+    const table = (w, headCells, body) => `<w:tbl><w:tblPr><w:tblW w:w="${w.reduce((a, b) => a + b)}" w:type="dxa"/><w:tblBorders>${edge}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${w.map(x => `<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid>${row(w, headCells, true)}${body.map(c => row(w, c)).join('')}</w:tbl>`;
+    const main = sl ? table([600, 1550, 1800, 1050, 2000, 2638], ['No.', 'タイムコード', '終わり', 'スライド', '内容', 'メモ'], rs.map(r => [r.no, r.tc, r.end, r.slide, r.tags, r.memo]))
+      : table([620, 1650, 1900, 2300, 3168], ['No.', 'タイムコード', '終わり', '内容', 'メモ'], rs.map(r => [r.no, r.tc, r.end, r.tags, r.memo]));
+    const second = sr.length ? para(run('スライドの切り替え'), 'Heading1') + table([1300, 2200, 2200], ['スライド', '開始', '終わり'], sr.map(r => [r.slide, r.tc, r.end])) + '<w:p/>' : '';
     return zip({
       '[Content_Types].xml': `${X}<Types xmlns="${O}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`,
       '_rels/.rels': `${X}<Relationships xmlns="${O}package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
       'word/_rels/document.xml.rels': `${X}<Relationships xmlns="${O}package/2006/relationships"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
       'word/styles.xml': `${X}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Yu Gothic" w:hAnsi="Yu Gothic" w:eastAsia="Yu Gothic"/><w:sz w:val="20"/><w:lang w:val="en-US" w:eastAsia="ja-JP"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/></w:rPr></w:style></w:styles>`,
-      'word/document.xml': `${X}<w:document ${W}><w:body>${para(run(i.title), 'Heading1')}${i.meta.map(m => para(run(m[0] + ':', '<w:b/>') + run(m[1]))).join('')}<w:p/>${table}<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+      'word/document.xml': `${X}<w:document ${W}><w:body>${para(run(i.title), 'Heading1')}${i.meta.map(m => para(run(m[0] + ':', '<w:b/>') + run(m[1]))).join('')}<w:p/>${main}<w:p/>${second}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>`,
     });
   }
-  return {VERSION, FPS, toTC, parse, frameAt, merge, stable, events, rows, info, span, text, csv, docx, edl, xmeml, markers, backup, restore};
+  return {VERSION, FPS, toTC, parse, frameAt, merge, stable, events, slides, autoSlide, slideOf, rows, slideRows, info, span, text, csv, docx, edl, xmeml, markers, backup, restore};
 })();
 if (typeof module !== 'undefined') module.exports = Core;

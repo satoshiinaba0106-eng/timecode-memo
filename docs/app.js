@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-const {FPS, toTC, parse, frameAt, merge, stable, events} = Core;
+const {FPS, toTC, parse, frameAt, merge, stable, events, slides, slideOf} = Core;
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const COLORS = ['#e8d21d', '#2fd0d6', '#ee6fdc', '#46cf55', '#ff9d3c', '#8fa8ff', '#d8d8d8', '#ff8f88'];
@@ -128,10 +128,12 @@ function render(bottom) {
   $('run').className = on && s.mode === 'rec' ? 'live' : 'dim';
   $('end').hidden = !on; $('out').hidden = on; $('undoStop').hidden = !s.stopAt;
   $('undoStop').textContent = ended(s) ? '終了を取り消す' : '停止を取り消す';
+  $('slide').hidden = !s.sl; $('cn').textContent = nowSlide(s);
+  $('next').disabled = ended(s); $('prev').disabled = ended(s) || nowSlide(s) <= 1;
   $('mark').className = ended(s) ? 'done' : '';
   $('mark').textContent = ended(s) ? '書き出す' : on ? 'タイムコードを記録' : fresh ? '収録開始' : '収録を再開';
   const top = log.scrollTop;
-  log.innerHTML = ev.map(e => `<li><button class="row" data-id="${esc(e.id)}"><span class="tc">${toTC(e.f, s.fps)}${e.e > -1 && e.e != null ? '<br>〜 ' + toTC(e.e, s.fps) : ''}</span>${e.id === pending ? '' : chips(s, e)}${e.m ? `<span class="memo">${esc(e.m)}</span>` : ''}</button>${e.e === -1 ? `<button data-end="${esc(e.id)}">終わりを記録</button>` : ''}</li>`).join('')
+  log.innerHTML = ev.map(e => `<li><button class="row" data-id="${esc(e.id)}"><span class="tc">${toTC(e.f, s.fps)}${e.e > -1 && e.e != null ? '<br>〜 ' + toTC(e.e, s.fps) : ''}</span>${slideOf(s, e) != null ? `<span class="pg">S${Number(slideOf(s, e))}</span>` : ''}${e.id === pending ? '' : chips(s, e)}${e.m ? `<span class="memo">${esc(e.m)}</span>` : ''}</button>${e.e === -1 ? `<button data-end="${esc(e.id)}">終わりを記録</button>` : ''}</li>`).join('')
     || `<li class="none">${on ? '何か起きたら、下の赤いボタンを押してください。' : 'カメラの録画と同時に「収録開始」を押してください。'}</li>`;
   const p = pending && s.ev[pending];
   $('pick').hidden = !p;
@@ -171,12 +173,12 @@ $('mark').onclick = () => { const n = Date.now(); hit(n - downAt < 1500 ? downAt
 function hit(at) { // at = 指が触れた瞬間
   const s = S(); wake();
   if (ended(s)) { if (at - endedAt > 600) $('out').click(); return; }
-  if (!running(s)) { startedAt = at; head(s, s.mode === 'clock' ? {stopAt: null} : {base: frameAt(s, at), anchor: at, stopAt: null}); return render(); }
+  if (!running(s)) { startedAt = at; head(s, s.mode === 'clock' ? {stopAt: null} : {base: frameAt(s, at), anchor: at, stopAt: null}); firstSlide(at); return render(); }
   if (at - startedAt < 600) return; // 収録開始の二度押し対策
   navigator.vibrate?.(30);
   const f = Math.max(0, frameAt(s, at) - Math.round((s.lead || 0) * FPS[s.fps].rate));
   pending = uid();
-  put(s, {id: pending, at, f, e: null, t: [], m: ''});
+  put(s, {id: pending, at: at - (s.lead || 0) * 1000, f, e: null, t: [], m: ''}); // at も補正し、起きた時点のスライドに結び付ける
   render(true);
 }
 function choose(i) {
@@ -211,8 +213,48 @@ $('undoStop').onclick = () => { head(S(), {stopAt: null, end: false}); render();
 addEventListener('keydown', e => { // パソコン用:スペースで記録、数字で種類
   if (!cur || e.repeat || e.isComposing || document.querySelector('dialog[open]')) return;
   if (e.code === 'Space' && document.activeElement === document.body) { e.preventDefault(); hit(Date.now()); }
+  else if (S().sl && ['ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); toSlide(nowSlide(S()) + 1); }
+  else if (S().sl && ['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); toSlide(nowSlide(S()) - 1); }
   else if (pending && /^[1-8]$/.test(e.key)) choose(e.key - 1);
 });
+
+/* ---------- スライド番号 ---------- */
+const nowSlide = s => slides(s).at(-1)?.n ?? s.p0 ?? 1;
+function firstSlide(at) { // 収録が動き出したら、最初のスライドの開始を残す
+  const s = S(); if (s.sl && running(s) && !slides(s).length) put(s, {id: uid(), k: 's', at, f: frameAt(s, at), n: nowSlide(s), t: []});
+}
+function toSlide(n, at = Date.now()) {
+  const s = S(), l = slides(s), a = l.at(-1), b = l.at(-2);
+  if (n < 1 || n > 9999 || ended(s) || n === nowSlide(s)) return;
+  if (!a && !running(s)) head(s, {p0: n}); // 開始前は、最初の番号を決めるだけ
+  else if (b && b.n === n && at - a.at < 3000) put(s, {...a, x: true}); // すぐ「戻る」= 押し間違いの取り消し
+  else if (b && at - a.at < 1000) put(s, {...a, n}); // 続けて押した = 途中のスライドは飛ばした
+  else put(s, {id: uid(), k: 's', at, f: frameAt(s, at), n, t: []});
+  render();
+}
+const step = d => e => { if (e.detail) e.currentTarget.blur(); toSlide(nowSlide(S()) + d); };
+$('next').onclick = step(1);
+$('prev').onclick = step(-1);
+const num = v => { v = String(v).normalize('NFKC').trim(); return /^\d{1,4}$/.test(v) && +v > 0 ? +v : null; };
+function drawHist() {
+  const s = S(), l = slides(s);
+  $('jump').hidden = ended(s); $('lHist').hidden = !l.length;
+  $('hist').innerHTML = l.map(x => `<div class="srow" data-id="${esc(x.id)}"><input class="tc" inputmode="numeric" aria-label="切り替えのタイムコード" value="${toTC(x.f, s.fps)}"><input inputmode="numeric" maxlength="4" aria-label="スライド番号" value="${Number(x.n)}"><button class="plain">消す</button></div>`).reverse().join('');
+}
+$('num').onclick = () => { $('fNow').value = nowSlide(S()); $('ePg').textContent = ''; drawHist(); $('dPg').showModal(); $('fNow').select(); };
+$('okNow').onclick = () => {
+  const n = num($('fNow').value);
+  if (!n) return $('ePg').textContent = 'スライド番号は1〜9999の数字で入れてください。';
+  toSlide(n); $('dPg').close();
+};
+$('fNow').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('okNow').click(); };
+$('hist').onchange = e => {
+  const s = S(), r = e.target.closest('.srow'), x = s.ev[r.dataset.id], [a, b] = r.querySelectorAll('input'), f = parse(a.value, s.fps), n = num(b.value);
+  if (f == null || !n) { $('ePg').textContent = '読み取れない値だったので、元に戻しました。'; a.value = toTC(x.f, s.fps); b.value = x.n; return; }
+  $('ePg').textContent = '';
+  put(s, {...x, f, n, at: x.at + (f - x.f) / FPS[s.fps].rate * 1000}); render(); // 時刻を動かしたら並びも動かす
+};
+$('hist').onclick = e => { const b = e.target.closest('button'); if (b) { const s = S(); put(s, {...s.ev[b.parentNode.dataset.id], x: true}); render(); drawHist(); } };
 
 /* ---------- 設定 ---------- */
 let editing = null;
@@ -225,12 +267,13 @@ $('fTags').onclick = e => { const b = e.target.closest('button'); if (b) { const
 $('fMode').onchange = () => $('lStart').hidden = $('fMode').value === 'clock';
 function openSet(s) {
   editing = s?.id || null;
-  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, tags: TAGS, ...readLS(PREF)};
+  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, sl: true, tags: TAGS, ...readLS(PREF)};
   $('hSet').textContent = s ? '収録の設定' : '新しい収録';
   $('okSet').textContent = s ? '保存' : '収録画面へ';
+  $('fSl').checked = !!v.sl;
   $('fTitle').value = v.title; $('fWho').value = v.who; $('fMode').value = v.mode; $('fFps').value = v.fps; $('fLead').value = v.lead;
   $('fStart').value = toTC(v.start, v.fps);
-  const locked = !!s && (Object.values(s.ev).some(e => !e.x) || s.anchor != null || !!s.stopAt || s.base !== s.start);
+  const locked = !!s && (events(s).length > 0 || slides(s).length > 1 || s.anchor != null || !!s.stopAt || s.base !== s.start);
   $('fMode').disabled = $('fFps').disabled = $('fStart').disabled = locked; $('lock').hidden = !locked;
   $('lock').textContent = '収録を始めたあとは、進み方・フレームレート・開始タイムコードは変えられません。ずれは「カメラ合わせ」で直せます。';
   $('delS').hidden = !s; $('eSet').textContent = ''; $('fMode').onchange();
@@ -241,15 +284,18 @@ $('okSet').onclick = () => {
   if (start == null) return $('eSet').textContent = '開始タイムコードは 01:00:00:00 か、数字8けたで入れてください。';
   if (!tags.length) return $('eSet').textContent = '種類を1つ以上入れてください。';
   if (new Set(tags.map(t => t.n)).size < tags.length) return $('eSet').textContent = '同じ名前の種類があります。';
-  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), lead: +$('fLead').value, tags};
+  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), lead: +$('fLead').value, sl: $('fSl').checked, tags};
   const tech = {mode: $('fMode').value, fps, start};
-  writeLS(PREF, {...tech, lead: v.lead, tags});
+  writeLS(PREF, {...tech, lead: v.lead, sl: v.sl, tags});
   if (editing) {
     const s = all[editing];
-    head(s, $('fFps').disabled ? v : {...v, ...tech, base: start}); render();
+    if ($('fFps').disabled) head(s, v);
+    else { slides(s).forEach(x => put(S(), {...x, x: true})); head(S(), {...v, ...tech, base: start}); } // 時刻の数え方が変わるので付け直す
+    firstSlide(Date.now()); render();
   } else {
     const n = Date.now(), id = uid();
     save({id, at: n, u: n, date: today(), ...v, ...tech, base: start, anchor: null, off: 0, ev: {}});
+    cur = id; firstSlide(n);
     location.hash = 's-' + id;
   }
   $('dSet').close();
@@ -290,7 +336,7 @@ let evId = null;
 function editEv(id) {
   const s = S(), e = s.ev[id]; evId = id;
   if (pending === id) { pending = null; render(); }
-  $('fIn').value = toTC(e.f, s.fps); $('fEnd').value = e.e > -1 && e.e != null ? toTC(e.e, s.fps) : ''; $('fMemo').value = e.m; $('eEv').textContent = '';
+  $('fIn').value = toTC(e.f, s.fps); $('fEnd').value = e.e > -1 && e.e != null ? toTC(e.e, s.fps) : ''; $('fMemo').value = e.m; $('lPg').hidden = !s.sl && e.p == null; $('fPg').value = slideOf(s, e) ?? ''; $('eEv').textContent = '';
   const names = [...new Set([...s.tags.map(t => t.n), ...e.t])];
   $('fEvTags').innerHTML = names.map(n => `<button data-n="${esc(n)}" aria-pressed="${e.t.includes(n)}" style="--c:${color(s, n)}">${esc(n)}</button>`).join('');
   $('dEv').showModal();
@@ -300,10 +346,12 @@ $('okEv').onclick = () => {
   const s = S(), e = s.ev[evId], f = parse($('fIn').value, s.fps), raw = $('fEnd').value.trim(), end = raw ? parse(raw, s.fps) : null;
   if (f == null || (raw && end == null)) return $('eEv').textContent = 'タイムコードは 01:23:45:00 か、数字8けたで入れてください。';
   if (end != null && end < f) return $('eEv').textContent = '終わりは、始まりより後にしてください。';
+  const pr = $('fPg').value.trim(), pn = pr ? num(pr) : null, at = e.at + (f - e.f) / FPS[s.fps].rate * 1000;
+  if (pr && !pn) return $('eEv').textContent = 'スライド番号は1〜9999の数字で入れてください。';
   const t = [...$('fEvTags').children].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.n);
   const isRange = t.some(n => s.tags.find(x => x.n === n)?.r), wasRange = e.t.some(n => s.tags.find(x => x.n === n)?.r);
   const open = isRange && (e.e === -1 || !wasRange);
-  put(s, {...e, f, e: end ?? (open ? -1 : null), t, m: $('fMemo').value.trim()});
+  put(s, {...e, at, f, p: pn === Core.autoSlide(s, {at}) || (pn === slideOf(s, e) && e.p == null) ? null : pn, e: end ?? (open ? -1 : null), t, m: $('fMemo').value.trim()});
   $('dEv').close(); render();
 };
 $('delEv').onclick = () => { $('dEv').close(); removeEv(evId); };
@@ -311,8 +359,8 @@ $('fMemo').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('okEv')
 
 /* ---------- 書き出し ---------- */
 $('out').onclick = () => {
-  const s = S(), i = Core.info(s), r = Core.rows(s);
-  $('paper').innerHTML = `<h3>${esc(i.title)}</h3>${i.meta.map(m => `<div>${m[0]}:${esc(m[1])}</div>`).join('')}<table>${r.map(x => `<tr><td class="tc">${x.tc}${x.end ? '<br>〜 ' + x.end : ''}</td><td><b>${esc(x.tags)}</b>${x.memo ? '<br>' + esc(x.memo) : ''}</td></tr>`).join('') || '<tr><td>記録はまだありません。</td></tr>'}</table>`;
+  const s = S(), i = Core.info(s), r = Core.rows(s), sr = Core.slideRows(s);
+  $('paper').innerHTML = `<h3>${esc(i.title)}</h3>${i.meta.map(m => `<div>${m[0]}:${esc(m[1])}</div>`).join('')}<table>${r.map(x => `<tr><td class="tc">${x.tc}${x.end ? '<br>〜 ' + x.end : ''}</td><td>${x.slide !== '' ? 'S' + Number(x.slide) : ''}</td><td><b>${esc(x.tags)}</b>${x.memo ? '<br>' + esc(x.memo) : ''}</td></tr>`).join('') || '<tr><td>記録はまだありません。</td></tr>'}</table>${sr.length ? `<table><tr><th colspan="2">スライドの切り替え</th></tr>${sr.map(x => `<tr><td class="tc">${x.tc}</td><td>スライド${Number(x.slide)}</td></tr>`).join('')}</table>` : ''}`;
   $('xMsg').textContent = ''; $('dOut').showModal();
 };
 const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : null;

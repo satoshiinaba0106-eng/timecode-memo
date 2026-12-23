@@ -1,5 +1,5 @@
-// 1.0.0-30740c58 は npm run build が入れる
-const CACHE = 'tcmemo-1.0.0-30740c58';
+// 1.1.0-ac7fc005 は npm run build が入れる
+const CACHE = 'tcmemo-1.1.0-ac7fc005';
 const FILES = ['./', 'index.html', 'core.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('tcmemo-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

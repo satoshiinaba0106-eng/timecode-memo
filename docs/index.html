@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>収録タイムコードメモ</title>
-<meta name="claude:search" content="講演や収録の最中に起きた出来事を、タイムコード付きで記録するスマホ向けの道具。大きな赤いボタンで時刻を打ち、ノイズ・言い直し・ページ送りミス・デモなどの種類を選ぶ。記録はWord・CSV・テキスト、PremiereとDaVinci Resolve用のマーカーで書き出せる。黒い画面にカラーバーの配色。編集メモ、キューシート、ロギングシート、スクリプター記録とも呼ばれる。">
+<meta name="claude:search" content="講演や収録の最中に起きた出来事を、タイムコード付きで記録するスマホ向けの道具。大きな赤いボタンで時刻を打ち、ノイズ・言い直し・ページ送りミス・デモなどの種類を選ぶ。スライド番号も「次へ」で一緒に残せる。記録はWord・CSV・テキスト、PremiereとDaVinci Resolve用のマーカーで書き出せる。黒い画面にカラーバーの配色。編集メモ、キューシート、ロギングシート、スクリプター記録とも呼ばれる。">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121212">
 <style>
@@ -70,6 +70,13 @@ p{margin:0}
 #end{min-height:44px;font-size:13px;padding:6px 10px;white-space:nowrap}
 #home #toast{margin:0}
 
+#slide{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,5fr);gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+#slide button{min-height:56px;padding-inline:6px}#num{border-color:transparent;background:none;white-space:nowrap}#num b{font-size:26px;font-variant-numeric:tabular-nums;margin-left:4px}
+#next{background:#3451d1;border-color:#3451d1;font-size:20px;font-weight:700}#slide button:disabled{opacity:.35}
+.pg{font-size:14px;color:var(--dim);white-space:nowrap}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:8px;align-items:center;margin-top:8px}.srow input:not([type=checkbox]){margin:0;font-size:16px}
+.jump{display:flex;gap:8px;align-items:end}.jump label{flex:1;margin-top:12px}
+
 /* ダイアログ */
 dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--line);border-radius:12px;background:#1a1a1a;color:var(--ink);padding:20px;overflow-y:auto}
 dialog::backdrop{background:#000b}
@@ -125,6 +132,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
     <div id="now" class="tc" role="timer" aria-live="off">00:00:00:00</div>
     <div class="state"><span class="dim" id="run"></span><button class="plain" id="undoStop">停止を取り消す</button><button class="plain" id="sync">カメラ合わせ</button></div>
   </div>
+  <div id="slide" hidden><button id="prev" aria-label="前のスライドへ戻す">戻る</button><button id="num" aria-haspopup="dialog">スライド <b id="cn"></b></button><button id="next">次へ</button></div>
   <ol id="log"></ol>
   <div class="dock">
     <div id="pick" hidden><div class="pickhead"><span>何が起きましたか <b class="tc" id="ptc"></b></span><button class="plain" id="cancel">取り消す</button></div><div class="tags" id="ptags"></div></div>
@@ -146,6 +154,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
     <label id="lStart">開始タイムコード<input id="fStart" class="tc" inputmode="numeric" autocomplete="off"></label>
     <label>押し遅れの補正<select id="fLead"><option value="0">なし(押した瞬間)</option><option value="1">1秒前を記録</option><option value="2">2秒前を記録</option><option value="3">3秒前を記録</option><option value="5">5秒前を記録</option></select></label>
   </div>
+  <label class="chk"><input type="checkbox" id="fSl">スライド番号を記録する</label>
   <div class="lab">ボタンの種類(「区間」は終わりの時刻も記録)</div>
   <div id="fTags"></div>
   <button id="addTag" style="margin-top:8px">種類を追加</button>
@@ -166,9 +175,19 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
   <h2 id="hEv">記録を直す</h2>
   <div class="two"><label>タイムコード<input id="fIn" class="tc" inputmode="numeric" autocomplete="off"></label><label>終わり(区間のとき)<input id="fEnd" class="tc" inputmode="numeric" autocomplete="off"></label></div>
   <div class="lab">種類(複数選べます)</div><div class="toggles" id="fEvTags"></div>
-  <label>メモ<input id="fMemo" autocomplete="off" placeholder="例:スライド12、咳の音"></label>
+  <label id="lPg">スライド番号(空欄なら切り替えの記録に合わせます)<input id="fPg" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+  <label>メモ<input id="fMemo" autocomplete="off" placeholder="例:咳の音"></label>
   <p class="err" id="eEv" role="alert"></p>
   <div class="foot"><button class="plain bad left" id="delEv">この記録を削除</button><button data-close>やめる</button><button class="go" id="okEv">保存</button></div>
+</dialog>
+
+<dialog id="dPg" aria-labelledby="hPg">
+  <h2 id="hPg">スライド番号</h2>
+  <div class="jump" id="jump"><label>今映っているスライド<input id="fNow" inputmode="numeric" maxlength="4" autocomplete="off"></label><button class="go" id="okNow" style="min-height:46px">この番号にする</button></div>
+  <div class="lab" id="lHist">切り替えの記録(直すと、その間の記録の番号も変わります)</div>
+  <div id="hist"></div>
+  <p class="err" id="ePg" role="alert"></p>
+  <div class="foot"><button data-close>閉じる</button></div>
 </dialog>
 
 <dialog id="dOut" aria-labelledby="hOut">
