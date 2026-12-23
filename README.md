@@ -5,7 +5,7 @@
 ## 新しい版を出す
 1. `package.json` の `version`、`core.js` の `VERSION`、`ios/App/App.xcodeproj` の `MARKETING_VERSION` を同じ値に上げ、`CHANGELOG.md` に書く
 2. `npm ci && npm test && npm run build && npx cap sync`
-3. Web版: `dist/web/` の中身を、前回と同じ場所(HTTPS)に置く
+3. Web版: `npm run build` で作られる `docs/` をコミットして main に push する(GitHub Pages が公開する)
 4. Android: `cd android && ./gradlew assembleRelease`(ストア用は `bundleRelease`)
 5. iPhone: Macで `npx cap open ios` → Signing でチームを選ぶ → Archive
 

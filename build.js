@@ -12,6 +12,8 @@ fs.writeFileSync('dist/web/manifest.webmanifest', JSON.stringify({name: '収録�
   icons: [192, 512].map(n => ({src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable'}))}, null, 1));
 const hash = createHash('sha256'); for (const f of fs.readdirSync('dist/web').sort()) hash.update(fs.readFileSync('dist/web/' + f));
 fs.writeFileSync('dist/web/sw.js', read('sw.js').replaceAll('__VERSION__', version + '-' + hash.digest('hex').slice(0, 8)));
+// GitHub Pages は main ブランチの docs/ を公開する
+fs.rmSync('docs', {recursive: true, force: true}); fs.cpSync('dist/web', 'docs', {recursive: true}); fs.writeFileSync('docs/.nojekyll', '');
 put('dist/app', must(base, '<!--app-->', '<script src="capacitor.js"></script>\n'));
 fs.copyFileSync('node_modules/@capacitor/core/dist/capacitor.js', 'dist/app/capacitor.js');
 console.log('ver.' + version + ' を dist/ に作りました');
