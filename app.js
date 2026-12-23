@@ -1,0 +1,389 @@
+{
+const $ = id => document.getElementById(id);
+const {FPS, toTC, parse, frameAt, merge, stable, events} = Core;
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const COLORS = ['#e8d21d', '#2fd0d6', '#ee6fdc', '#46cf55', '#ff9d3c', '#8fa8ff', '#d8d8d8', '#ff8f88'];
+const TAGS = [{n: 'ノイズ'}, {n: '言い直し'}, {n: 'ページ送りミス'}, {n: 'デモ', r: true}];
+const PRE = 'tcmemo.s.', PREF = 'tcmemo.pref';
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/* ---------- 保存:まず端末、次にクラウド ---------- */
+const all = {};
+let cur = null, pending = null, localOK = true, cloud = 'off', col = null, remote = null;
+const dirty = new Set();
+const readLS = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const writeLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); localOK = true; } catch { localOK = false; } };
+try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(PRE)) { const s = readLS(k); if (s) all[s.id] = s; } } } catch { localOK = false; }
+
+function save(s, push = true) {
+  s = all[s.id] = merge(s, readLS(PRE + s.id)); // 別タブの記録も失わない
+  writeLS(PRE + s.id, s);
+  if (push) { dirty.add(s.id); flush(); }
+  status();
+  return s;
+}
+const head = (s, ch) => save({...s, ...ch, u: Date.now()});
+const put = (s, e) => save({...s, ev: {...s.ev, [e.id]: {...e, u: Date.now()}}});
+
+let busy = false, retry;
+async function flush() {
+  if (busy || !col || !remote) return;
+  busy = true; clearTimeout(retry);
+  try {
+    while (dirty.size) {
+      const id = dirty.values().next().value, body = JSON.parse(JSON.stringify(all[id]));
+      dirty.delete(id);
+      cloud = 'busy'; status();
+      try { await col.doc(id).set(body); remote[id] = body; cloud = 'ok'; }
+      catch (e) { dirty.add(id); throw e; }
+    }
+  } catch { cloud = 'wait'; retry = setTimeout(flush, 15000); }
+  busy = false; status();
+}
+addEventListener('online', flush);
+addEventListener('storage', e => { if (e.key?.startsWith(PRE) && e.newValue) { const s = readLS(e.key); if (s) { all[s.id] = merge(all[s.id], s); render(); } } });
+
+// スマホアプリでは、OSに消されうる localStorage に加えてアプリ内のファイルにも残す
+const native = window.Capacitor?.isNativePlatform?.() ? {fs: Capacitor.registerPlugin('Filesystem'), share: Capacitor.registerPlugin('Share')} : null;
+const FILE = /^tc-([\w-]+)\.json$/;
+async function fileStore() {
+  const docs = [];
+  for (const f of (await native.fs.readdir({path: '', directory: 'DATA'})).files) {
+    if (!FILE.test(f.name)) continue;
+    try { const d = JSON.parse((await native.fs.readFile({path: f.name, directory: 'DATA', encoding: 'utf8'})).data); docs.push({data: () => d}); } catch {}
+  }
+  return {
+    doc: id => ({set: b => native.fs.writeFile({path: `tc-${id}.json`, directory: 'DATA', encoding: 'utf8', data: JSON.stringify(b)})}),
+    onSnapshot: next => next({docs, metadata: {fromCache: false}}),
+  };
+}
+async function connect() {
+  if (native) { col = await fileStore(); return listen(); }
+  if (!window.claude?.use) return;
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  const me = await user?.id();
+  if (!db || !me) return;
+  col = db.collection('data/users/' + me);
+  cloud = 'wait'; status();
+  listen();
+}
+function listen() {
+  col.onSnapshot(q => {
+    if (!q.metadata.fromCache) remote = {};
+    let changed = false;
+    for (const d of q.docs) {
+      const r = JSON.parse(JSON.stringify(d.data()));
+      if (!r.ev && !r.del) continue;
+      if (!q.metadata.fromCache) remote[r.id] = r;
+      const m = merge(all[r.id], r);
+      if (stable(m) !== stable(all[r.id] ?? null)) { all[r.id] = m; writeLS(PRE + r.id, m); changed = true; }
+    }
+    if (!q.metadata.fromCache) {
+      for (const id in all) if (!remote[id] || stable(remote[id]) !== stable(all[id])) dirty.add(id);
+      if (!dirty.size && !busy) cloud = 'ok';
+      flush();
+    }
+    if (changed) render();
+    status();
+  }, () => { col = null; cloud = 'off'; status(); });
+}
+function status() {
+  $('saved').textContent = native && cloud !== 'busy' && (cloud === 'ok' || localOK) ? 'このスマホの中に保存されています。機種変更の前にはバックアップを保存してください。'
+    : cloud === 'ok' ? '保存済み。同じアカウントで開けば、パソコンからも見られます。'
+    : cloud === 'busy' ? '保存しています…'
+    : !localOK ? 'この端末に保存できません。画面を閉じる前に書き出してください。'
+    : cloud === 'wait' ? 'この端末に保存済み。通信がつながると、ほかの端末からも見られます。'
+    : 'このブラウザの中に保存されています。終わったら書き出してください。';
+}
+
+/* ---------- 画面 ---------- */
+const S = () => all[cur];
+const running = s => !s.stopAt && (s.mode === 'clock' || s.anchor != null);
+const ended = s => !!s.stopAt && s.end;
+const color = (s, n) => COLORS[Math.max(0, s.tags.findIndex(t => t.n === n)) % COLORS.length];
+const chips = (s, e) => e.t.length ? e.t.map(n => `<span class="tag" style="--c:${color(s, n)}">${esc(n)}</span>`).join('') : '<span class="tag off">未分類</span>';
+
+function route() {
+  const id = location.hash.slice(3);
+  cur = location.hash.startsWith('#s-') && all[id] && !all[id].del ? id : null;
+  pending = null; $('toast').hidden = true;
+  render(true);
+  wake();
+}
+function render(bottom) {
+  if (cur && S().del) cur = null;
+  $('home').hidden = !!cur; $('desk').hidden = !cur;
+  if (!cur) {
+    const l = Object.values(all).filter(s => !s.del).sort((a, b) => b.at - a.at);
+    $('empty').hidden = l.length > 0; $('list').hidden = !l.length;
+    $('list').innerHTML = l.map(s => `<li><button data-id="${esc(s.id)}"><span><b>${esc(s.title || '無題の収録')}</b><span class="dim">${esc([s.date, s.who].filter(Boolean).join(' '))}</span></span><span class="dim">${s.mode === 'rec' && running(s) ? '<span class="live">収録中</span> ' : ''}${events(s).length}件</span></button></li>`).join('');
+    status();
+    return;
+  }
+  const s = S(), on = running(s), ev = events(s), log = $('log');
+  const fresh = s.anchor == null && s.base === s.start && !ev.length;
+  $('ttl').textContent = s.title || '無題の収録';
+  $('run').textContent = (ended(s) ? '収録終了' : on && s.mode === 'clock' ? '現在時刻で進行中' : on ? '収録中' : fresh ? '開始待ち' : '一時停止中') + ' ' + FPS[s.fps].label.split('(')[0];
+  $('run').className = on && s.mode === 'rec' ? 'live' : 'dim';
+  $('end').hidden = !on; $('out').hidden = on; $('undoStop').hidden = !s.stopAt;
+  $('undoStop').textContent = ended(s) ? '終了を取り消す' : '停止を取り消す';
+  $('mark').className = ended(s) ? 'done' : '';
+  $('mark').textContent = ended(s) ? '書き出す' : on ? 'タイムコードを記録' : fresh ? '収録開始' : '収録を再開';
+  const top = log.scrollTop;
+  log.innerHTML = ev.map(e => `<li><button class="row" data-id="${esc(e.id)}"><span class="tc">${toTC(e.f, s.fps)}${e.e > -1 && e.e != null ? '<br>〜 ' + toTC(e.e, s.fps) : ''}</span>${e.id === pending ? '' : chips(s, e)}${e.m ? `<span class="memo">${esc(e.m)}</span>` : ''}</button>${e.e === -1 ? `<button data-end="${esc(e.id)}">終わりを記録</button>` : ''}</li>`).join('')
+    || `<li class="none">${on ? '何か起きたら、下の赤いボタンを押してください。' : 'カメラの録画と同時に「収録開始」を押してください。'}</li>`;
+  const p = pending && s.ev[pending];
+  $('pick').hidden = !p;
+  if (p) {
+    $('toast').hidden = true;
+    $('ptc').textContent = toTC(p.f, s.fps);
+    $('ptags').innerHTML = s.tags.map((t, i) => `<button data-i="${i}" style="--c:${COLORS[i % 8]}">${esc(t.n)}</button>`).join('');
+  }
+  log.scrollTop = bottom ? log.scrollHeight : top;
+  tick();
+}
+let last = '';
+function tick() { if (!cur || S().del) return; const t = toTC(frameAt(S(), Date.now()), S().fps); if (t !== last || $('now').textContent !== t) $('now').textContent = last = t; }
+(function loop() { requestAnimationFrame(loop); tick(); })();
+
+let tt, tfn;
+function toast(msg, act, fn) {
+  const log = $('log'), end = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+  $('tmsg').textContent = msg; $('tact').textContent = act; tfn = fn; $('toast').hidden = false; if (end) log.scrollTop = log.scrollHeight;
+  clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 7000);
+}
+$('tact').onclick = () => { $('toast').hidden = true; tfn(); };
+
+let lock;
+async function wake() { // 収録中は画面を消さない(使えない環境では何もしない)
+  try {
+    if (cur && document.visibilityState === 'visible') { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); }
+    else { await lock?.release(); lock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', wake);
+
+/* ---------- 記録 ---------- */
+let downAt = 0, startedAt = 0, endedAt = 0;
+$('mark').addEventListener('pointerdown', () => downAt = Date.now());
+$('mark').onclick = () => { const n = Date.now(); hit(n - downAt < 1500 ? downAt : n); downAt = 0; };
+function hit(at) { // at = 指が触れた瞬間
+  const s = S(); wake();
+  if (ended(s)) { if (at - endedAt > 600) $('out').click(); return; }
+  if (!running(s)) { startedAt = at; head(s, s.mode === 'clock' ? {stopAt: null} : {base: frameAt(s, at), anchor: at, stopAt: null}); return render(); }
+  if (at - startedAt < 600) return; // 収録開始の二度押し対策
+  navigator.vibrate?.(30);
+  const f = Math.max(0, frameAt(s, at) - Math.round((s.lead || 0) * FPS[s.fps].rate));
+  pending = uid();
+  put(s, {id: pending, at, f, e: null, t: [], m: ''});
+  render(true);
+}
+function choose(i) {
+  const s = S(), t = s.tags[i], e = s.ev[pending];
+  if (!t || !e) return;
+  put(s, {...e, t: [t.n], e: t.r ? -1 : null});
+  pending = null; navigator.vibrate?.(15); render(true);
+  toast(`${t.n} を記録しました`, 'メモを書く', () => editEv(e.id));
+}
+function removeEv(id) {
+  const s = S(), e = s.ev[id];
+  put(s, {...e, x: true}); if (pending === id) pending = null; render();
+  toast('記録を取り消しました', '元に戻す', () => { put(S(), {...e, x: false}); render(); });
+}
+$('ptags').onclick = e => { const b = e.target.closest('button'); if (b) choose(+b.dataset.i); };
+$('cancel').onclick = () => removeEv(pending);
+$('log').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.end) { const s = S(), v = s.ev[b.dataset.end]; put(s, {...v, e: Math.max(v.f, frameAt(s, Date.now()))}); render(); }
+  else editEv(b.dataset.id);
+};
+// 終了は右上+確認の2段階。誤って止めても anchor は残るので、続きのタイムコードに戻せる
+let askAt = 0;
+$('end').onclick = () => { askAt = Date.now(); $('dEnd').showModal(); $('goOn').focus(); };
+const stop = end => {
+  head(S(), {stopAt: askAt, end}); endedAt = Date.now(); pending = null; $('toast').hidden = true;
+  $('dEnd').close(); render(true);
+};
+$('okEnd').onclick = () => stop(true);
+$('okPause').onclick = () => stop(false);
+$('undoStop').onclick = () => { head(S(), {stopAt: null, end: false}); render(); };
+addEventListener('keydown', e => { // パソコン用:スペースで記録、数字で種類
+  if (!cur || e.repeat || e.isComposing || document.querySelector('dialog[open]')) return;
+  if (e.code === 'Space' && document.activeElement === document.body) { e.preventDefault(); hit(Date.now()); }
+  else if (pending && /^[1-8]$/.test(e.key)) choose(e.key - 1);
+});
+
+/* ---------- 設定 ---------- */
+let editing = null;
+$('fFps').innerHTML = Object.entries(FPS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+const tagRow = (t, i) => `<div class="trow" style="--c:${COLORS[i % 8]}"><input value="${esc(t.n)}" aria-label="種類の名前" maxlength="20" data-old="${esc(t.n)}"><label><input type="checkbox" ${t.r ? 'checked' : ''}>区間</label><button class="plain" aria-label="この種類を外す">外す</button></div>`;
+const tagVals = () => [...$('fTags').children].map(r => { const [a, b] = r.querySelectorAll('input'); return {n: a.value.trim(), r: b.checked}; });
+const drawTags = l => { $('fTags').innerHTML = l.map(tagRow).join(''); $('addTag').hidden = l.length >= 8; };
+$('addTag').onclick = () => { drawTags([...tagVals(), {n: ''}]); $('fTags').lastChild.querySelector('input').focus(); };
+$('fTags').onclick = e => { const b = e.target.closest('button'); if (b) { const i = [...$('fTags').children].indexOf(b.parentNode); drawTags(tagVals().filter((_, j) => j !== i)); } };
+$('fMode').onchange = () => $('lStart').hidden = $('fMode').value === 'clock';
+function openSet(s) {
+  editing = s?.id || null;
+  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, tags: TAGS, ...readLS(PREF)};
+  $('hSet').textContent = s ? '収録の設定' : '新しい収録';
+  $('okSet').textContent = s ? '保存' : '収録画面へ';
+  $('fTitle').value = v.title; $('fWho').value = v.who; $('fMode').value = v.mode; $('fFps').value = v.fps; $('fLead').value = v.lead;
+  $('fStart').value = toTC(v.start, v.fps);
+  const locked = !!s && (Object.values(s.ev).some(e => !e.x) || s.anchor != null || !!s.stopAt || s.base !== s.start);
+  $('fMode').disabled = $('fFps').disabled = $('fStart').disabled = locked; $('lock').hidden = !locked;
+  $('lock').textContent = '収録を始めたあとは、進み方・フレームレート・開始タイムコードは変えられません。ずれは「カメラ合わせ」で直せます。';
+  $('delS').hidden = !s; $('eSet').textContent = ''; $('fMode').onchange();
+  drawTags(v.tags); $('dSet').showModal();
+}
+$('okSet').onclick = () => {
+  const fps = $('fFps').value, start = parse($('fStart').value, fps), tags = tagVals().filter(t => t.n);
+  if (start == null) return $('eSet').textContent = '開始タイムコードは 01:00:00:00 か、数字8けたで入れてください。';
+  if (!tags.length) return $('eSet').textContent = '種類を1つ以上入れてください。';
+  if (new Set(tags.map(t => t.n)).size < tags.length) return $('eSet').textContent = '同じ名前の種類があります。';
+  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), lead: +$('fLead').value, tags};
+  const tech = {mode: $('fMode').value, fps, start};
+  writeLS(PREF, {...tech, lead: v.lead, tags});
+  if (editing) {
+    const s = all[editing];
+    head(s, $('fFps').disabled ? v : {...v, ...tech, base: start}); render();
+  } else {
+    const n = Date.now(), id = uid();
+    save({id, at: n, u: n, date: today(), ...v, ...tech, base: start, anchor: null, off: 0, ev: {}});
+    location.hash = 's-' + id;
+  }
+  $('dSet').close();
+};
+$('delS').onclick = () => $('dAsk').showModal();
+$('okAsk').onclick = () => {
+  save({id: editing, at: all[editing].at, u: Date.now(), del: true});
+  $('dAsk').close(); $('dSet').close(); location.hash = 'list';
+};
+$('new').onclick = () => openSet();
+$('set').onclick = () => openSet(S());
+$('back').onclick = () => location.hash = 'list';
+$('list').onclick = e => { const b = e.target.closest('button'); if (b) location.hash = 's-' + b.dataset.id; };
+
+/* ---------- カメラ合わせ ---------- */
+$('sync').onclick = () => {
+  const s = S(), n = FPS[s.fps].n, f = frameAt(s, Date.now()) + n * 10;
+  $('fSync').value = toTC(f, s.fps).slice(0, 8) + (FPS[s.fps].drop ? ';00' : ':00');
+  $('fShift').checked = false; $('eSync').textContent = ''; $('dSync').showModal();
+};
+$('okSync').onclick = () => {
+  const at = Date.now(), s = S(), f = parse($('fSync').value, s.fps);
+  if (f == null) return $('eSync').textContent = 'タイムコードは 01:23:45:00 か、数字8けたで入れてください。';
+  const d = f - frameAt(s, at);
+  if ($('fShift').checked) {
+    const ev = {};
+    for (const id in s.ev) { const e = s.ev[id]; ev[id] = {...e, f: Math.max(0, e.f + d), e: e.e > -1 && e.e != null ? Math.max(0, e.e + d) : e.e, u: at}; }
+    save({...s, ev});
+  }
+  const t = all[cur];
+  head(t, s.mode === 'clock' ? {off: (s.off || 0) + d} : {base: f, anchor: s.anchor == null ? null : s.stopAt || at});
+  $('dSync').close(); render();
+  toast(`${d < 0 ? '−' : '+'}${(Math.abs(d) / FPS[s.fps].rate).toFixed(1)}秒 合わせました`, '閉じる', () => {});
+};
+
+/* ---------- 記録の修正 ---------- */
+let evId = null;
+function editEv(id) {
+  const s = S(), e = s.ev[id]; evId = id;
+  if (pending === id) { pending = null; render(); }
+  $('fIn').value = toTC(e.f, s.fps); $('fEnd').value = e.e > -1 && e.e != null ? toTC(e.e, s.fps) : ''; $('fMemo').value = e.m; $('eEv').textContent = '';
+  const names = [...new Set([...s.tags.map(t => t.n), ...e.t])];
+  $('fEvTags').innerHTML = names.map(n => `<button data-n="${esc(n)}" aria-pressed="${e.t.includes(n)}" style="--c:${color(s, n)}">${esc(n)}</button>`).join('');
+  $('dEv').showModal();
+}
+$('fEvTags').onclick = e => { const b = e.target.closest('button'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
+$('okEv').onclick = () => {
+  const s = S(), e = s.ev[evId], f = parse($('fIn').value, s.fps), raw = $('fEnd').value.trim(), end = raw ? parse(raw, s.fps) : null;
+  if (f == null || (raw && end == null)) return $('eEv').textContent = 'タイムコードは 01:23:45:00 か、数字8けたで入れてください。';
+  if (end != null && end < f) return $('eEv').textContent = '終わりは、始まりより後にしてください。';
+  const t = [...$('fEvTags').children].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.n);
+  const isRange = t.some(n => s.tags.find(x => x.n === n)?.r), wasRange = e.t.some(n => s.tags.find(x => x.n === n)?.r);
+  const open = isRange && (e.e === -1 || !wasRange);
+  put(s, {...e, f, e: end ?? (open ? -1 : null), t, m: $('fMemo').value.trim()});
+  $('dEv').close(); render();
+};
+$('delEv').onclick = () => { $('dEv').close(); removeEv(evId); };
+$('fMemo').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('okEv').click(); };
+
+/* ---------- 書き出し ---------- */
+$('out').onclick = () => {
+  const s = S(), i = Core.info(s), r = Core.rows(s);
+  $('paper').innerHTML = `<h3>${esc(i.title)}</h3>${i.meta.map(m => `<div>${m[0]}:${esc(m[1])}</div>`).join('')}<table>${r.map(x => `<tr><td class="tc">${x.tc}${x.end ? '<br>〜 ' + x.end : ''}</td><td><b>${esc(x.tags)}</b>${x.memo ? '<br>' + esc(x.memo) : ''}</td></tr>`).join('') || '<tr><td>記録はまだありません。</td></tr>'}</table>`;
+  $('xMsg').textContent = ''; $('dOut').showModal();
+};
+const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : null;
+const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t); };
+// ファイルを渡して、結果の文を返す
+async function deliver(filename, data) {
+  try {
+    if (native) {
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      const {uri} = await native.fs.writeFile({path: filename, directory: 'CACHE', data: b64(bytes)});
+      await native.share.share({title: filename, files: [uri]});
+      return `${filename} を共有画面に渡しました。`;
+    }
+    if (dl) {
+      const d = await dl; if (!d) throw {code: 'unavailable'};
+      await d.save({filename, data}); return `${filename} を保存しました。`;
+    }
+    const file = new File([data], filename);
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files: [file]})) {
+      await navigator.share({files: [file]}); return `${filename} を共有画面に渡しました。`;
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return `${filename} を保存しました。`;
+  } catch (e) {
+    return e.code === 'declined' || e.name === 'AbortError' || /cancel/i.test(e.message) ? '保存をやめました。' : e.code === 'rate_limited' ? '少し待ってから、もう一度押してください。' : 'この画面ではファイルを保存できません。「文章としてコピー」か、別のブラウザで試してください。';
+  }
+}
+async function give(ext, data, kind = 'タイムコード') {
+  const s = S(), filename = `${s.date}_${(s.title || '無題の収録').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40)}_${kind}.${ext}`;
+  $('xMsg').textContent = '保存の準備をしています…';
+  $('xMsg').textContent = await deliver(filename, data);
+}
+$('xDocx').onclick = () => give('docx', Core.docx(S()));
+$('xCsv').onclick = () => give('csv', Core.csv(S()));
+$('xTxt').onclick = () => give('txt', Core.text(S()));
+$('xMark').onclick = () => give('zip', Core.markers(S()), 'マーカー');
+$('xCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(Core.text(S())); $('xMsg').textContent = 'コピーしました。メールやメモに貼り付けられます。'; }
+  catch { getSelection().selectAllChildren($('paper')); $('xMsg').textContent = '自動でコピーできませんでした。選択された文章を長押ししてコピーしてください。'; }
+};
+
+/* ---------- バックアップと版 ---------- */
+$('ver').textContent = 'ver.' + Core.VERSION;
+$('bak').onclick = async () => { $('bMsg').textContent = await deliver(`${today()}_TCメモ_バックアップ.json`, Core.backup(Object.values(all))); };
+$('res').onclick = () => $('fRes').click();
+$('fRes').onchange = async () => {
+  const f = $('fRes').files[0]; if (!f) return;
+  const l = Core.restore(await f.text()); $('fRes').value = '';
+  if (!l) return $('bMsg').textContent = 'このアプリのバックアップではないようです。';
+  for (const s of l) save(all[s.id]?.del ? {...s, id: uid()} : s); // 削除済みの収録は、新しい収録として戻す
+  render(); $('bMsg').textContent = `${l.length}件の収録を読み込みました。今ある記録は残しています。`;
+};
+// ホーム画面に置くWeb版:新しい版は、一覧で「更新する」を押したときだけ入れ替える(収録中に勝手に変えない)
+if (window.TC_PWA && !native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => {
+  let asked = false;
+  const show = () => $('fresh').hidden = !!cur || !reg.waiting || !navigator.serviceWorker.controller;
+  reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', show));
+  addEventListener('hashchange', show); show();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  $('okNew').onclick = () => { asked = true; reg.waiting?.postMessage('update'); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+}).catch(() => {});
+
+window.tcBack = () => { // Android の「戻る」から呼ばれる
+  const d = [...document.querySelectorAll('dialog[open]')].pop();
+  if (d) d.close(); else if (cur) location.hash = 'list'; else return false;
+  return true;
+};
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+addEventListener('hashchange', route);
+route();
+connect().catch(() => { cloud = 'off'; status(); });
+}

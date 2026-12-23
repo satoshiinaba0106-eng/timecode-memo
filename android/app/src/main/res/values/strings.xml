@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TCメモ</string>
+    <string name="title_activity_main">TCメモ</string>
+    <string name="package_name">jp.tcmemo.app</string>
+    <string name="custom_url_scheme">jp.tcmemo.app</string>
+</resources>
