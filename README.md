@@ -17,3 +17,10 @@
 
 ## フォント
 `fonts/noto-sans-jp.woff2` は Noto Sans JP(SIL OFL 1.1、`fonts/OFL.txt`)を、JIS第1水準とかな・英数に絞ったもの。含まれない字は端末のゴシック体で表示される。
+
+## 撮影進行メモ(`shotlist/`)
+結婚式などの撮影で、撮る順番を管理するスマホ縦画面の別アプリ。`npm run build` やスマホアプリ版には含まれない。
+
+- `index.html`(画面)と `core.js`(順番・読み取りの処理)を、claude.ai のアーティファクトとして公開して使う
+- 必要な機能の宣言: `db`(端末間の同期)、`user`、`sample: {images: true}`(スクショの読み取り)、`ui: {claims: "all"}`
+- claude.ai の外で開いた場合、スクショの読み取りと端末間の同期は使えない(文章の貼り付けと手入力は使える)

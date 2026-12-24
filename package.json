@@ -3,7 +3,7 @@
   "version": "1.4.0",
   "private": true,
   "scripts": {
-    "test": "node test.js",
+    "test": "node test.js && node shotlist/test.js",
     "build": "node build.js"
   },
   "dependencies": {
