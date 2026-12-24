@@ -140,6 +140,7 @@ dialog::backdrop{background:var(--shade)}
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
     <div id="msg" class="dim" role="status"></div>
     <details id="src" hidden><summary>元のスクショと見比べる</summary><div id="imgs"></div></details>
+    <button id="sort" style="width:100%;margin-top:12px" hidden>時刻順に並べ直す</button>
     <ul id="rows"></ul>
     <div class="fine"><button class="plain" id="copy">一覧をコピー</button><button class="plain bad" id="del">この撮影を削除</button></div>
   </div>
@@ -170,7 +171,7 @@ dialog::backdrop{background:var(--shade)}
 <script src="core.js"></script>
 <script>
 {
-const $ = id => document.getElementById(id), {items, queue, last, place, until, rel, merge, stable} = Shots;
+const $ = id => document.getElementById(id), {items, queue, last, weave, sorted, until, rel, merge, stable} = Shots;
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const p2 = n => String(n).padStart(2, '0'), today = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
@@ -302,7 +303,7 @@ function plan() {
   if (f) $('rows').querySelector(`[data-id="${f}"] .grip`)?.focus();
   $('plan').classList.toggle('some', !!l.length);
   $('shotT').textContent = l.length ? 'スクショを追加で読み取る' : 'スクショから読み取る';
-  $('tmpl').hidden = !!l.length; $('stick').hidden = !l.length; $('copy').hidden = !l.length;
+  $('tmpl').hidden = !!l.length; $('stick').hidden = !l.length; $('copy').hidden = !l.length; $('sort').hidden = sorted(l);
 }
 
 /* ---------- 撮影 ---------- */
@@ -328,7 +329,7 @@ const got = () => ({...S().items[it.id], n: $('iN').value.trim() || it.n, t: $('
 $('iForm').onsubmit = e => {
   const n = $('iN').value.trim(); if (!n) { e.preventDefault(); return $('iN').focus(); }
   if (it) edit([got()]);
-  else { const t = $('iT').value; edit([{id: uid(), o: place(S(), t), t, n, m: $('iM').value.trim(), s: '', at: 0}]); }
+  else insert([{t: $('iT').value, n, m: $('iM').value.trim()}], {}, false);
 };
 $('iNow').onclick = () => { edit([{...got(), s: '', at: 0}], {now: it.id}); $('dI').close(); go('s-' + cur); };
 $('iDone').onclick = () => { const d = it.s === 'done'; edit([{...got(), s: d ? '' : 'done', at: d ? 0 : Date.now()}], S().now === it.id ? {now: null} : {}); $('dI').close(); };
@@ -345,13 +346,21 @@ $('del').onclick = () => $('dD').showModal();
 $('dOk').onclick = () => { const id = cur; $('dD').close(); if (S().u) { all[id] = {id, del: true, u: Date.now()}; writeLS(PRE + id, all[id]); dirty.add(id); flush(); } else delete all[id]; go('list'); };
 const say = t => { $('msg').textContent = t; $('msg').classList.toggle('on', !!t); };
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(Shots.text(S())); say('コピーしました。'); } catch { say('コピーできませんでした。'); } };
-function append(l, h) { let o = items(S()).at(-1)?.o ?? 0; edit(l.map(i => ({id: uid(), o: ++o, t: i.t, n: i.n, m: i.m, s: '', at: 0})), h); }
-$('tmpl').onclick = () => { append(TMPL.map(n => ({t: '', n, m: ''}))); say('当日の流れに合わせて、並べ替えや削除をしてください。'); };
+const number = (l, h) => edit(l.map((i, k) => ({...i, k: k + 1})).filter(i => i.o !== i.k).map(({k, ...i}) => ({...i, o: k})), h);
+// 時刻順の位置に差し込み、入れた件数と重複で除いた件数を返す
+function insert(l, h, dedupe = true) {
+  const old = items(S()), add = l.map(i => ({id: uid(), t: i.t, n: i.n, m: i.m, s: '', at: 0}));
+  let r = weave(old, add); if (!dedupe && r.skip) r = {list: [...old, ...add], skip: 0};
+  number(r.list, h); return {n: l.length - r.skip, skip: r.skip};
+}
+const told = r => (r.n ? `${r.n}件を時刻順に入れました。` : '新しい予定はありませんでした。') + (r.skip ? `すでにある${r.skip}件は除きました。` : '');
+$('sort').onclick = () => { number(weave([], items(S())).list); say('時刻順に並べ直しました。'); };
+$('tmpl').onclick = () => { insert(TMPL.map(n => ({t: '', n, m: ''}))); say('当日の流れに合わせて、並べ替えや削除をしてください。'); };
 $('paste').onclick = () => { $('pT').value = ''; $('dP').showModal(); };
-$('pOk').onclick = () => { const l = Shots.parse($('pT').value); if (!l.length) return $('pT').focus(); append(l); $('dP').close(); say(`${l.length}件を追加しました。`); };
+$('pOk').onclick = () => { const l = Shots.parse($('pT').value); if (!l.length) return $('pT').focus(); const r = insert(l); $('dP').close(); say(told(r)); };
 
 // 並べ替え:右端のつまみを上下に動かす
-const settle = () => { const l = [...$('rows').children].map((e, k) => ({...S().items[e.dataset.id], k: k + 1})); edit(l.filter(i => i.o !== i.k).map(({k, ...i}) => ({...i, o: k}))); };
+const settle = () => number([...$('rows').children].map(e => S().items[e.dataset.id]));
 $('rows').addEventListener('pointerdown', e => { const g = e.target.closest('.grip'); if (!g || drag) return; drag = {li: g.parentNode, y: e.clientY, p: e.pointerId}; g.setPointerCapture(e.pointerId); drag.li.classList.add('drag'); });
 function slide() {
   const {li} = drag; let dy = drag.at - drag.y;
@@ -374,13 +383,16 @@ $('rows').addEventListener('keydown', e => {
 
 /* ---------- スクショの読み取り ---------- */
 let ask = null, max = 0, stop = null, urls = [], ready = false;
-const PROMPT = () => `添付画像は、結婚式などの撮影で使う進行表(香盤表)のスクリーンショットです。縦長の画像は上から順に切り分けてあり、切れ目の数行は前後の画像で重なっています。
+const PROMPT = parts => `添付画像は、結婚式などの撮影で使う進行表(香盤表)のスクリーンショット${parts.length}枚です。縦長のものは上から順に切り分けてあり、切れ目の数行は前後の画像で重なっています。
+画像の内訳(添付順): ${parts.map((n, i) => `スクショ${i + 1}=${n}枚`).join('、')}
+挙式と披露宴のように別々の進行表のこともあり、スクショの順番は時間の順とは限りません。同じ表を少しずつずらして撮ったものなら、重なる行があります。
 撮影担当が順番に撮っていくための一覧を作ってください。
 
-- 表にある予定を、上から順に1つも抜かさず1件ずつ書く。重なりによる同じ行の重複だけは1件にまとめる
+- すべての表の予定を、1つも抜かさず1件ずつ、全体で時刻の早い順に書く。時刻のない行は、同じ表で直前にある行のすぐ後に置く
+- 重なりによる同じ行の重複だけは1件にまとめる
 - 書かれていないことは足さない。読めない文字は推測せず「?」にする
 - name: 何が行われるか、何を撮るか。短く、表の言葉のまま
-- time: 開始時刻を24時間表記の "HH:MM" で。なければ ""
+- time: 開始時刻を24時間表記の "HH:MM" で。「1:30」のような書き方でも、前後の予定から午後とわかれば "13:30" にする。なければ ""
 - memo: 場所、人、終了時刻、注意など、その行の残りの情報。なければ ""
 - title: 新郎新婦の名前や式の名前が書かれていればそれ。なければ ""
 - date: 日付が書かれていれば "YYYY-MM-DD"。年がなければ今日(${today()})以降で最も近い年。日付がなければ ""
@@ -396,6 +408,7 @@ async function cut(files) {
   const pics = await Promise.all(files.map(f => createImageBitmap(f))), out = [];
   const plan = H => pics.map(b => { const k = Math.min(1, 1200 / b.width), h = b.height * k; return {b, k, h, n: Math.max(1, Math.ceil((h - 120) / (H - 120)))}; });
   let H = 1000, l = plan(H); while (l.reduce((a, x) => a + x.n, 0) > max && H < 20000) l = plan(H += 200);
+  out.parts = l.map(x => x.n);
   for (const {b, k, h, n} of l) for (let i = 0; i < n; i++) {
     const y = i * (H - 120), e = Math.min(h, y + H), c = document.createElement('canvas');
     c.width = Math.round(b.width * k); c.height = Math.max(1, Math.round(e - y));
@@ -405,8 +418,9 @@ async function cut(files) {
   return out;
 }
 function shown(files = []) {
-  urls.forEach(URL.revokeObjectURL); urls = files.map(f => URL.createObjectURL(f));
-  $('imgs').replaceChildren(...urls.map(u => Object.assign(new Image(), {src: u, alt: '読み取った進行表'}))); $('src').hidden = !files.length;
+  if (!files.length) { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; } // 続けて読み取った分は足していく
+  urls.push(...files.map(f => URL.createObjectURL(f)));
+  $('imgs').replaceChildren(...urls.map(u => Object.assign(new Image(), {src: u, alt: '読み取った進行表'}))); $('src').hidden = !urls.length;
 }
 $('shot').onclick = () => {
   if (stop) return stop.abort();
@@ -421,12 +435,12 @@ $('file').onchange = async () => {
   let note = '';
   try {
     let imgs; try { imgs = await cut(files); } catch { throw {code: 'image_rejected'}; }
-    const r = Shots.clean(await ask.json(PROMPT(), {images: imgs, signal: ctl.signal, cache: false}));
+    const r = Shots.clean(await ask.json(PROMPT(imgs.parts), {images: imgs, signal: ctl.signal, cache: false}));
     if (cur !== id || !S()) { note = ''; return; } // 別の画面へ移ったら入れない
     if (!r?.items.length) note = '進行表を見つけられませんでした。表の文字がはっきり写ったスクショを選んでください。';
     else {
-      append(r.items, {title: S().title || r.title, date: r.date || S().date}); shown(files);
-      note = `${r.items.length}件を読み取りました。読み間違いがないか、時刻と名前を確認してください。`;
+      const first = !items(S()).length, k = insert(r.items, {title: S().title || r.title, date: first && r.date || S().date}); shown(files);
+      note = told(k) + '読み間違いがないか、時刻と名前を確認してください。' + (first ? '披露宴など別の進行表があれば、続けて読み取れます。' : '');
     }
   } catch (e) { note = e?.code === 'cancelled' ? '読み取りを中止しました。' : (ERR[e?.code] || '読み取れませんでした。通信を確かめて、もう一度試してください。') + PASTE; }
   finally { clearInterval(timer); stop = null; if (cur === id) say(note); if (view === 'plan') plan(); }

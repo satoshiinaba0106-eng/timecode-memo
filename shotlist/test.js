@@ -12,7 +12,14 @@ eq(names(C.queue(D([I('A', 1, {s: 'later', at: 9}), I('B', 2, {s: 'later', at: 5
 eq(names(C.queue(D([I('A', 1), I('B', 2), I('C', 3)], {now: 'C'}))), 'CAB'); // 割り込みのあと元の順に戻る
 eq(C.last(D([I('A', 1, {s: 'done', at: 1}), I('B', 2, {s: 'later', at: 2}), I('C', 3)])).id, 'B');
 const p = D([I('A', 1, {t: '10:00'}), I('B', 2, {t: '12:00'})]);
-eq([C.place(p, '11:00'), C.place(p, '09:00'), C.place(p, ''), C.place(D([]), '')], [1.5, 0, 3, 1]);
+// 挙式と披露宴で分かれた進行表
+const L = s => C.parse(s), W = (...a) => a.reduce((l, s) => C.weave(l, L(s)).list, []), N = l => l.map(i => i.n).join('');
+const day = ['10:00 A\nB\n11:30 C\n13:00 G', 'D\n12:00 E\nF\n14:00 H\n00:30 I'];
+eq(N(W(...day)), 'ABCDEFGHI'); eq(N(W(day[1], day[0])), 'ABCDEFGHI'); // どちらを先に読んでも同じ
+eq(N(W('12:00 C\n10:00 A\nB')), 'ABC'); eq(N(W('10:00 A', 'X\nY')), 'AXY'); eq(N(W('10:00 A\nB', '10:00 C')), 'ABC');
+eq(N(W('10:00 A\nB\n11:00 C', '10:00 A\nB\nX\n11:00 C\n12:00 D')), 'ABXCD'); eq(C.weave(L(day[0]), L(day[0])).skip, 4); // 重なった行
+eq(N(W('10:00 集合 / 新郎', '10:00 集合 / 新婦', '10:00 集合')), '集合集合'); // メモが違えば別の予定
+eq([C.sorted(L('10:00 A\nB\n00:10 C')), C.sorted(L('10:00 A\n9:00 B')), C.sorted([])], [true, false, true]);
 eq(C.until(p, '10:00', new Date(2026, 0, 2, 9, 48)), 12); eq(C.until(p, '10:00', new Date(2026, 0, 3)), null);
 eq(C.until(p, '00:30', new Date(2026, 0, 2, 23, 30)), 60);
 eq([C.rel(65), C.rel(0), C.rel(-8), C.rel(null)], ['あと1時間5分', '予定の時刻', '予定を8分過ぎ', '']);

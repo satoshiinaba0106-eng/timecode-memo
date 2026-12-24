@@ -42,12 +42,38 @@ const Shots = (() => {
     return {title: str(r.title).slice(0, 80), date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : '',
       items: l.map(i => ({t: time(str(i?.time)), n: str(i?.name).slice(0, 120), m: str(i?.memo).slice(0, 400)})).filter(i => i.n)};
   }
-  // 時刻のある1件を、時刻順になる位置に入れるための並び順。時刻がなければ最後
-  function place(d, t) {
-    const l = items(d), k = t ? l.findIndex(i => i.t > t) : -1;
-    if (k < 0) return (l.at(-1)?.o ?? 0) + 1;
-    return ((l[k - 1]?.o ?? l[k].o - 2) + l[k].o) / 2;
+  // 並べるときの時刻(分)。朝4時より前は、前の日から続く深夜とみなす。時刻がなければ null
+  const key = t => { if (!t) return null; const [h, m] = t.split(':'); return (h < 4 ? +h + 24 : +h) * 60 + +m; };
+  const later = (l, k) => { // k より後の最初の位置。次の行に付く行(b)とは離さない
+    let i = l.findIndex(x => key(x.t) > k); if (i < 0) return l.length;
+    while (i && !l[i - 1].t && l[i - 1].b) i--;
+    return i;
+  };
+  const flat = s => nfkc(s).replace(/\s/g, '');
+  const same = (a, b) => a.t === b.t && flat(a.n) === flat(b.n) && flat(a.m).includes(flat(b.m));
+  // 進行表 add を今の並び l に時刻順で差し込む。時刻のない行は、同じ表の直前の行に付いて動く。
+  // 重ねて撮ったスクショの同じ行(時刻・名前が同じで、メモに新しい内容がない)は入れない
+  function weave(l, add) {
+    const out = [...l], groups = []; let g = null, skip = 0;
+    for (const i of add) {
+      if (!g || g.k != null && (i.t || i.b)) groups.push(g = {k: null, l: []});
+      if (i.t) g.k = key(i.t); // 表の先頭にある時刻のない行は、最初の時刻の行と一緒に動く
+      g.l.push(i);
+    }
+    for (const {k, l: rows} of groups) {
+      if (k != null) for (let n = 0; !rows[n].t; n++) rows[n] = {...rows[n], b: 1}; // 次の時刻の行に付く印
+      let at = k == null ? out.length : later(out, k), dup = -1;
+      for (const i of rows) {
+        const d = i.t ? out.findIndex(x => same(x, i)) : dup >= 0 && out[dup + 1] && same(out[dup + 1], i) ? dup + 1 : -1;
+        if (d >= 0) { dup = d; skip++; continue; }
+        if (dup >= 0) { at = dup + 1; dup = -1; } // 重複した行に続く新しい行は、その直後に置く
+        out.splice(at++, 0, i);
+      }
+    }
+    return {list: out, skip};
   }
+  const sorted = l => { const k = l.map(i => key(i.t)).filter(k => k != null); return k.every((v, i) => !i || k[i - 1] <= v); };
+
   // 予定まで何分か。その日でなければ null
   function until(d, t, now = new Date()) {
     const p = n => String(n).padStart(2, '0');
@@ -69,6 +95,6 @@ const Shots = (() => {
     for (const id in ib) m[id] = m[id] ? newer(m[id], ib[id]) : ib[id];
     return {...newer(ha, hb), items: m};
   }
-  return {items, queue, last, time, parse, clean, place, until, rel, text, stable, merge};
+  return {items, queue, last, time, parse, clean, weave, sorted, until, rel, text, stable, merge};
 })();
 if (typeof module !== 'undefined') module.exports = Shots;
