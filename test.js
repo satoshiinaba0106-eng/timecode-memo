@@ -54,3 +54,11 @@ console.log('ok slides');
 assert(C.text({...sl, by: '鈴木'}).includes('記録者:鈴木')); assert(!C.text(sl).includes('記録者'));
 assert.deepEqual(C.restore(C.backup([{...sl, by: 1}])), []);
 console.log('ok by');
+// Premiere のマーカー色:並び順がアプリの色と対応し、8種類とも別の色
+{
+  const tags = [...'ABCDEFGH'].map(n => ({n})), ev = Object.fromEntries(tags.map((t, i) => [t.n, {id: t.n, at: i, f: 107892 + i * 100, e: null, t: [t.n], m: ''}]));
+  const col = [...C.xmeml({...e, tags, ev}).matchAll(/<pproColor>(\d+)</g)].map(m => +m[1]);
+  assert.deepEqual(col, [0xff2ba1d0, 0xffd6f419, 0xffb18baf, 0xff378671, 0xff246fe9, 4294741314, 0xffffffff, 0xff362cd2]);
+  assert(C.xmeml({...e, ev: {a: {...e.ev.a, t: []}}}).includes('<pproColor>4294967295<'));
+}
+console.log('ok colors');

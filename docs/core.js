@@ -1,6 +1,6 @@
 // タイムコード計算、記録の統合、書き出し。画面には触れない。
 const Core = (() => {
-  const VERSION = '1.3.0'; // package.json と同じ値(npm run build が確かめる)
+  const VERSION = '1.4.0'; // package.json と同じ値(npm run build が確かめる)
   const FPS = {
     '29.97df': {label: '29.97 DF(ドロップ)', n: 30, rate: 30000 / 1001, drop: 2},
     '29.97':   {label: '29.97 NDF', n: 30, rate: 30000 / 1001, drop: 0},
@@ -123,6 +123,9 @@ const Core = (() => {
   }
   // 編集ソフト用マーカー。Resolve は EDL、Premiere は FCP7 XML を読み込む。
   const MARK = ['Yellow', 'Cyan', 'Pink', 'Green', 'Sand', 'Blue', 'Cream', 'Red'];
+  // Premiere のマーカー色は8色で固定。pproColor は RGB を逆順(ABGR)に並べた数
+  const ppro = {Yellow: 'D0A12B', Cyan: '19F4D6', Pink: 'AF8BB1', Green: '718637', Sand: 'E96F24', Blue: '428DFC', Red: 'D22C36'};
+  const pproColor = c => parseInt('FF' + (ppro[c] || 'FFFFFF').replace(/(..)(..)(..)/, '$3$2$1'), 16);
   // 出来事とスライド切り替えを、同じ形のマーカーにする
   const evMarks = s => events(s).map(e => {
     const p = slideOf(s, e), c = MARK[Math.max(0, s.tags.findIndex(t => t.n === e.t[0])) % 8];
@@ -148,7 +151,7 @@ const Core = (() => {
     const {n, rate, drop} = FPS[s.fps], z = seqStart(s);
     const r = `<rate><timebase>${n}</timebase><ntsc>${rate === n ? 'FALSE' : 'TRUE'}</ntsc></rate>`;
     const len = Math.max(0, ...marks.map(m => Math.max(m.f, m.e ?? 0) - z)) + n * 60;
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4">\n<sequence id="sequence-1">\n<name>${x(title)}</name>\n<duration>${len}</duration>\n${r}\n<timecode>${r}<string>${toTC(z, s.fps)}</string><frame>${z}</frame><displayformat>${drop ? 'DF' : 'NDF'}</displayformat></timecode>\n<media><video><format><samplecharacteristics>${r}<width>1920</width><height>1080</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format><track></track></video><audio><track></track></audio></media>\n${marks.map(m => `<marker><name>${x(m.name)}</name><comment>${x(m.note)}</comment><in>${m.f - z}</in><out>${m.e > m.f ? m.e - z : -1}</out></marker>`).join('\n')}\n</sequence>\n</xmeml>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4">\n<sequence id="sequence-1">\n<name>${x(title)}</name>\n<duration>${len}</duration>\n${r}\n<timecode>${r}<string>${toTC(z, s.fps)}</string><frame>${z}</frame><displayformat>${drop ? 'DF' : 'NDF'}</displayformat></timecode>\n<media><video><format><samplecharacteristics>${r}<width>1920</width><height>1080</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format><track></track></video><audio><track></track></audio></media>\n${marks.map(m => `<marker><name>${x(m.name)}</name><comment>${x(m.note)}</comment><in>${m.f - z}</in><out>${m.e > m.f ? m.e - z : -1}</out><pproColor>${pproColor(m.c)}</pproColor></marker>`).join('\n')}\n</sequence>\n</xmeml>\n`;
   }
   function markers(s) {
     const z = toTC(seqStart(s), s.fps), sm = slideMarks(s);
