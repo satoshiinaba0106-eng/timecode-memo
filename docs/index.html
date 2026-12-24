@@ -163,7 +163,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
 <dialog id="dSet" aria-labelledby="hSet">
   <h2 id="hSet">収録の設定</h2>
   <label>講演名<input id="fTitle" autocomplete="off" placeholder="例:第3回 社内研修"></label>
-  <label>講演者<input id="fWho" autocomplete="off"></label>
+  <div class="duo"><label>講演者<input id="fWho" autocomplete="off"></label><label>記録者(次の収録にも引き継ぎます)<input id="fBy" autocomplete="off"></label></div>
   <div class="duo">
     <label>タイムコードの進み方<select id="fMode"><option value="rec">収録開始からの経過(レックラン)</option><option value="clock">現在時刻(フリーラン)</option></select></label>
     <label>フレームレート<select id="fFps"></select></label>

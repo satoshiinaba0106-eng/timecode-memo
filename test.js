@@ -50,3 +50,7 @@ assert(C.edl(sl).includes('|M:ノイズ スライド1 x ') && C.xmeml(sl).includ
 assert.deepEqual(C.rows({...sl, sl: false}).map(r => r.slide), ['', '']); assert(!C.csv({...sl, sl: false}).includes('スライド'));
 assert.deepEqual(C.restore(C.backup([sl])), [sl]); assert.deepEqual(C.restore(C.backup([{...sl, ev: {s1: {...sl.ev.s1, n: '<b>'}}}])), []);
 console.log('ok slides');
+// 記録者
+assert(C.text({...sl, by: '鈴木'}).includes('記録者:鈴木')); assert(!C.text(sl).includes('記録者'));
+assert.deepEqual(C.restore(C.backup([{...sl, by: 1}])), []);
+console.log('ok by');

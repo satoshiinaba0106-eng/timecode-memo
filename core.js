@@ -1,6 +1,6 @@
 // タイムコード計算、記録の統合、書き出し。画面には触れない。
 const Core = (() => {
-  const VERSION = '1.2.0'; // package.json と同じ値(npm run build が確かめる)
+  const VERSION = '1.3.0'; // package.json と同じ値(npm run build が確かめる)
   const FPS = {
     '29.97df': {label: '29.97 DF(ドロップ)', n: 30, rate: 30000 / 1001, drop: 2},
     '29.97':   {label: '29.97 NDF', n: 30, rate: 30000 / 1001, drop: 0},
@@ -86,7 +86,7 @@ const Core = (() => {
     const c = {};
     events(s).forEach(e => (e.t.length ? e.t : ['未分類']).forEach(t => c[t] = (c[t] || 0) + 1));
     return {title: s.title || '無題の収録',
-      meta: [['収録日', s.date], ['講演者', s.who], ['フレームレート', FPS[s.fps].label], ['件数', Object.keys(c).map(t => `${t} ${c[t]}`).join('、') || 'なし']].filter(r => r[1])};
+      meta: [['収録日', s.date], ['講演者', s.who], ['記録者', s.by], ['フレームレート', FPS[s.fps].label], ['件数', Object.keys(c).map(t => `${t} ${c[t]}`).join('、') || 'なし']].filter(r => r[1])};
   }
   const span = r => r.tc + (r.end ? ' 〜 ' + r.end : '');
   function text(s) {
@@ -174,7 +174,7 @@ const Core = (() => {
     const okEv = (e, k) => e && e.id === k && id(k) && num(e.f) && num(e.at) && num(e.u) && (e.e == null || num(e.e)) && (e.p == null || num(e.p)) && (e.k == null || (e.k === 's' && num(e.n))) && Array.isArray(e.t) && e.t.every(t);
     const nul = v => v == null || num(v);
     return d.sessions.filter(s => s && id(s.id) && Object.hasOwn(FPS, s.fps) && ['rec', 'clock'].includes(s.mode) && [s.at, s.u, s.start, s.base].every(num)
-      && nul(s.anchor) && nul(s.stopAt) && nul(s.off) && nul(s.p0) && t(s.title) && t(s.who) && t(s.date) && Array.isArray(s.tags) && s.tags.length && s.tags.every(x => x && t(x.n))
+      && nul(s.anchor) && nul(s.stopAt) && nul(s.off) && nul(s.p0) && t(s.title) && t(s.who) && (s.by == null || t(s.by)) && t(s.date) && Array.isArray(s.tags) && s.tags.length && s.tags.every(x => x && t(x.n))
       && s.ev && typeof s.ev === 'object' && Object.entries(s.ev).every(([k, e]) => okEv(e, k)));
   }
   function docx(s) {

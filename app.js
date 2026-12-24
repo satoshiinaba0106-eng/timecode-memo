@@ -315,11 +315,11 @@ $('fTags').onclick = e => { const b = e.target.closest('button'); if (b) { const
 $('fMode').onchange = () => $('lStart').hidden = $('fMode').value === 'clock';
 function openSet(s) {
   editing = s?.id || null;
-  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, sl: true, tags: TAGS, ...readLS(PREF)};
+  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, sl: true, by: '', tags: TAGS, ...readLS(PREF)};
   $('hSet').textContent = s ? '収録の設定' : '新しい収録';
   $('okSet').textContent = s ? '保存' : '収録画面へ';
   $('fSl').checked = !!v.sl;
-  $('fTitle').value = v.title; $('fWho').value = v.who; $('fMode').value = v.mode; $('fFps').value = v.fps; $('fLead').value = v.lead;
+  $('fTitle').value = v.title; $('fWho').value = v.who; $('fBy').value = v.by || ''; $('fMode').value = v.mode; $('fFps').value = v.fps; $('fLead').value = v.lead;
   $('fStart').value = toTC(v.start, v.fps);
   const locked = !!s && (events(s).length > 0 || slides(s).length > 1 || s.anchor != null || !!s.stopAt || s.base !== s.start);
   $('fMode').disabled = $('fFps').disabled = $('fStart').disabled = locked; $('lock').hidden = !locked;
@@ -332,9 +332,9 @@ $('okSet').onclick = () => {
   if (start == null) return $('eSet').textContent = '開始タイムコードは 01:00:00:00 か、数字8けたで入れてください。';
   if (!tags.length) return $('eSet').textContent = '種類を1つ以上入れてください。';
   if (new Set(tags.map(t => t.n)).size < tags.length) return $('eSet').textContent = '同じ名前の種類があります。';
-  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), lead: +$('fLead').value, sl: $('fSl').checked, tags};
+  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), by: $('fBy').value.trim(), lead: +$('fLead').value, sl: $('fSl').checked, tags};
   const tech = {mode: $('fMode').value, fps, start};
-  writeLS(PREF, {...tech, lead: v.lead, sl: v.sl, tags});
+  writeLS(PREF, {...tech, lead: v.lead, sl: v.sl, by: v.by, tags});
   if (editing) {
     const s = all[editing];
     if ($('fFps').disabled) head(s, v);
