@@ -35,6 +35,15 @@ const Shots = (() => {
     }
     return out;
   }
+  // 「一覧をコピー」(text)の文章なら、撮影名・日付・撮影の状態ごと元に戻す。違えば null
+  function unpack(s) {
+    const l = String(s).split(/\r?\n/).map(x => x.trim()).filter(Boolean), k = l.findIndex(x => /^\d{4}-\d{2}-\d{2}$/.test(x)), rows = l.slice(k + 1);
+    if (k < 0 || k > 1 || !rows.length || !rows.every(x => /^[✓△・] /.test(x))) return null;
+    return {title: k ? l[0] : '', date: l[k], items: rows.map(x => {
+      const [, t = '', r] = x.slice(2).match(/^(?:(\d\d:\d\d) )?(.*)$/), [n, ...m] = r.split(' / ');
+      return {t, n, m: m.join(' / '), s: {'✓': 'done', '△': 'later'}[x[0]] || ''};
+    })};
+  }
   // Claude の答えを確かめて整える。使えない形なら null
   function clean(r) {
     const l = Array.isArray(r) ? r : r?.items; if (!Array.isArray(l)) return null;
@@ -83,7 +92,7 @@ const Shots = (() => {
   }
   const span = n => n >= 60 ? `${Math.floor(n / 60)}時間${n % 60 ? n % 60 + '分' : ''}` : n + '分';
   const rel = n => n == null ? '' : n > 0 ? `あと${span(n)}` : n === 0 ? '予定の時刻' : `予定を${span(-n)}過ぎ`;
-  const text = d => [d.title, d.date, '', ...items(d).map(i => `${i.s === 'done' ? '✓' : i.s === 'later' ? '△' : '・'} ${[i.t, i.n].filter(Boolean).join(' ')}${i.m ? ' / ' + i.m : ''}`)].join('\n').trim();
+  const text = d => [d.title, d.date, '', ...items(d).map(i => `${i.s === 'done' ? '✓' : i.s === 'later' ? '△' : '・'} ${[i.t, i.n].filter(Boolean).join(' ')}${i.m ? ' / ' + i.m.replace(/\s*\n\s*/g, ' / ') : ''}`)].join('\n').trim();
 
   const stable = v => Array.isArray(v) ? '[' + v.map(stable).join() + ']'
     : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join() + '}' : JSON.stringify(v);
@@ -95,6 +104,6 @@ const Shots = (() => {
     for (const id in ib) m[id] = m[id] ? newer(m[id], ib[id]) : ib[id];
     return {...newer(ha, hb), items: m};
   }
-  return {items, queue, last, time, parse, clean, weave, sorted, until, rel, text, stable, merge};
+  return {items, queue, last, time, parse, unpack, clean, weave, sorted, until, rel, text, stable, merge};
 })();
 if (typeof module !== 'undefined') module.exports = Shots;

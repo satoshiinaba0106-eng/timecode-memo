@@ -101,10 +101,12 @@ label{display:block;margin-top:14px;font-size:13px;color:var(--dim)}label input,
 .stick{position:fixed;inset:auto 0 0;padding:10px 12px max(12px,var(--bot));background:var(--bg);border-top:1px solid var(--line)}
 .stick button{display:block;width:100%;max-width:536px;margin:0 auto;min-height:56px;font-size:17px}
 
-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:20px;overflow-y:auto}
+dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px - var(--top));border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:20px;overflow-y:auto}
 dialog::backdrop{background:var(--shade)}
 .foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:20px}.foot .l{margin-right:auto}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+/*pwa*/
+#fresh{position:fixed;inset:auto 12px max(12px,var(--bot));display:flex;align-items:center;justify-content:space-between;background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px 8px 8px 16px}
 </style>
 </head>
 <body>
@@ -113,11 +115,13 @@ dialog::backdrop{background:var(--shade)}
   <div class="bar"><h1>撮影進行メモ</h1><claude-share></claude-share><button class="plain icon" data-look-btn><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></div>
   <div class="wrap">
     <button class="go" id="new">新しい撮影</button>
-    <div id="empty"><h2>まだ撮影がありません</h2><ol><li>「新しい撮影」で進行表のスクショを選ぶ</li><li>読み取った順番と時刻を確認する</li><li>当日は「撮影完了」を押すたびに、次に撮るものが出る</li></ol></div>
+    <div id="empty"><h2>まだ撮影がありません</h2><ol><li id="how">「新しい撮影」で進行表のスクショを選ぶ</li><li>読み取った順番と時刻を確認する</li><li>当日は「撮影完了」を押すたびに、次に撮るものが出る</li></ol></div>
     <ul id="days"></ul>
     <p class="dim" id="saved" role="status" style="margin-top:16px"></p>
   </div>
 </main>
+
+<div id="fresh" hidden><span>新しい版があります</span><button class="go" id="okNew">更新する</button></div>
 
 <main id="shoot" hidden>
   <div class="bar"><button class="plain" data-home>一覧</button><h2 id="sTtl"></h2><button class="plain" id="toPlan">進行表</button></div>
@@ -158,7 +162,7 @@ dialog::backdrop{background:var(--shade)}
 
 <dialog id="dP" aria-labelledby="hP">
   <h2 id="hP">文章を貼り付ける</h2>
-  <p class="dim" style="margin-top:6px">1行が1件になります。行の先頭の時刻は自動で分けます。</p>
+  <p class="dim" style="margin-top:6px">1行が1件になります。行の先頭の時刻は自動で分けます。「一覧をコピー」した進行表は、撮影名や撮影済みの印ごと入ります。</p>
   <label>進行表の文章<textarea id="pT" rows="9" placeholder="10:00 新婦メイク / 控室&#10;11:30 挙式 / チャペル"></textarea></label>
   <div class="foot"><button data-close>やめる</button><button class="go" id="pOk">追加する</button></div>
 </dialog>
@@ -168,7 +172,7 @@ dialog::backdrop{background:var(--shade)}
   <div class="foot"><button data-close>やめる</button><button class="bad" id="dOk">削除する</button></div>
 </dialog>
 
-<script src="core.js"></script>
+<!--app--><script src="core.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id), {items, queue, last, weave, sorted, until, rel, merge, stable} = Shots;
@@ -180,7 +184,8 @@ const TMPL = ['会場の外観・看板', '衣装・指輪・小物', '新婦メ
 
 /* ---------- 保存:まず端末、次にクラウド ---------- */
 const PRE = 'shots.s.', all = {}, dirty = new Set();
-let cur = null, view = 'home', col = null, remote = null, cloud = 'off', localOK = true, busy = false, retry;
+const PWA = !!window.SHOTS_PWA; // ホーム画面に置く、圏外でも開ける版
+let shared = false, cur = null, view = 'home', col = null, remote = null, cloud = 'off', localOK = true, busy = false, retry;
 const readLS = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const writeLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); localOK = true; } catch { localOK = false; } };
 try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(PRE)) { const s = readLS(k); if (s) all[s.id] = s; } } } catch { localOK = false; }
@@ -209,11 +214,33 @@ async function flush() {
 }
 addEventListener('online', flush);
 addEventListener('storage', e => { if (e.key?.startsWith(PRE) && e.newValue) { const s = readLS(e.key); if (s) { all[s.id] = merge(all[s.id], s); render(); } } });
+// ホーム画面版の2つ目の保存場所。localStorage が消えても戻せるように、IndexedDB にも残す
+function idb(mode, act) { // iOS は裏に回ると接続を切ることがあるので、毎回開く
+  return new Promise((ok, ng) => {
+    const o = indexedDB.open('shots', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('s', {keyPath: 'id'});
+    o.onerror = o.onblocked = () => ng(o.error);
+    o.onsuccess = () => {
+      const db = o.result, t = db.transaction('s', mode), q = act(t.objectStore('s'));
+      t.oncomplete = () => { db.close(); ok(q.result); };
+      t.onerror = t.onabort = () => { db.close(); ng(t.error); };
+    };
+  });
+}
+async function local() {
+  const l = await idb('readonly', s => s.getAll());
+  navigator.storage?.persist?.().catch(() => {});
+  col = {doc: () => ({set: b => idb('readwrite', s => s.put(b))}), onSnapshot: next => next({docs: l.map(d => ({data: () => d})), metadata: {fromCache: false}})};
+  listen();
+}
 async function connect() {
-  if (!window.claude?.use) return;
+  if (!window.claude?.use) return local();
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]), me = await user?.id();
   if (!db || !me) return;
-  col = db.collection('data/users/' + me); cloud = 'wait'; status();
+  col = db.collection('data/users/' + me); shared = true; cloud = 'wait'; status();
+  listen();
+}
+function listen() {
   col.onSnapshot(q => {
     const fresh = !q.metadata.fromCache; if (fresh) remote = {};
     let changed = false;
@@ -234,9 +261,9 @@ async function connect() {
 }
 function status() {
   $('saved').textContent = !Object.values(all).some(d => d.u && !d.del) ? ''
-    : cloud === 'ok' ? '保存済み。同じアカウントで開けば、ほかの端末からも見られます。' : cloud === 'busy' ? '保存しています…'
+    : cloud === 'ok' && !shared ? 'この端末の中に保存されています。' : cloud === 'ok' ? '保存済み。同じアカウントで開けば、ほかの端末からも見られます。' : cloud === 'busy' ? '保存しています…'
     : !localOK && cloud !== 'ok' ? 'この端末に保存できません。画面を閉じないでください。'
-    : cloud === 'wait' ? 'この端末に保存済み。通信がつながると、ほかの端末からも見られます。' : 'このブラウザの中に保存されています。';
+    : cloud === 'wait' && shared ? 'この端末に保存済み。通信がつながると、ほかの端末からも見られます。' : 'このブラウザの中に保存されています。';
 }
 
 /* ---------- 画面の切り替え ---------- */
@@ -345,19 +372,20 @@ $('fD').onchange = () => edit([], {date: $('fD').value});
 $('del').onclick = () => $('dD').showModal();
 $('dOk').onclick = () => { const id = cur; $('dD').close(); if (S().u) { all[id] = {id, del: true, u: Date.now()}; writeLS(PRE + id, all[id]); dirty.add(id); flush(); } else delete all[id]; go('list'); };
 const say = t => { $('msg').textContent = t; $('msg').classList.toggle('on', !!t); };
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(Shots.text(S())); say('コピーしました。'); } catch { say('コピーできませんでした。'); } };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(Shots.text(S())); say(PWA ? 'コピーしました。' : 'コピーしました。ホーム画面版の「文章を貼り付ける」に貼ると、同じ順番で入ります。'); } catch { say('コピーできませんでした。'); } };
 const number = (l, h) => edit(l.map((i, k) => ({...i, k: k + 1})).filter(i => i.o !== i.k).map(({k, ...i}) => ({...i, o: k})), h);
 // 時刻順の位置に差し込み、入れた件数と重複で除いた件数を返す
-function insert(l, h, dedupe = true) {
-  const old = items(S()), add = l.map(i => ({id: uid(), t: i.t, n: i.n, m: i.m, s: '', at: 0}));
-  let r = weave(old, add); if (!dedupe && r.skip) r = {list: [...old, ...add], skip: 0};
+function insert(l, h, dedupe = true, asis = false) { // asis:空の進行表には、渡された順番のまま入れる
+  const now = Date.now(), old = items(S()), add = l.map((i, k) => ({id: uid(), t: i.t, n: i.n, m: i.m, s: i.s || '', at: i.s ? now + k : 0}));
+  let r = asis && !old.length ? {list: add, skip: 0} : weave(old, add); if (!dedupe && r.skip) r = {list: [...old, ...add], skip: 0};
   number(r.list, h); return {n: l.length - r.skip, skip: r.skip};
 }
 const told = r => (r.n ? `${r.n}件を時刻順に入れました。` : '新しい予定はありませんでした。') + (r.skip ? `すでにある${r.skip}件は除きました。` : '');
 $('sort').onclick = () => { number(weave([], items(S())).list); say('時刻順に並べ直しました。'); };
 $('tmpl').onclick = () => { insert(TMPL.map(n => ({t: '', n, m: ''}))); say('当日の流れに合わせて、並べ替えや削除をしてください。'); };
 $('paste').onclick = () => { $('pT').value = ''; $('dP').showModal(); };
-$('pOk').onclick = () => { const l = Shots.parse($('pT').value); if (!l.length) return $('pT').focus(); const r = insert(l); $('dP').close(); say(told(r)); };
+$('pOk').onclick = () => { const u = Shots.unpack($('pT').value), l = u ? u.items : Shots.parse($('pT').value); if (!l.length) return $('pT').focus();
+  const first = !items(S()).length, r = insert(l, u ? {title: S().title || u.title, date: first ? u.date : S().date} : {}, true, !!u); $('dP').close(); say(u && first ? `${r.n}件を、コピー元と同じ順番で入れました。` : told(r)); };
 
 // 並べ替え:右端のつまみを上下に動かす
 const settle = () => number([...$('rows').children].map(e => S().items[e.dataset.id]));
@@ -449,6 +477,22 @@ $('file').onchange = async () => {
   try { const s = await window.claude?.use?.('sample'), m = s && (await s.limits()).images; if (m) { ask = s; max = m.maxCount; } } catch {}
   ready = true;
 })();
+
+/* ---------- ホーム画面版 ---------- */
+if (PWA) {
+  $('shot').hidden = true; $('paste').classList.add('go');
+  $('how').textContent = '「新しい撮影」で進行表の文章を貼り付ける。スクショは claude.ai 版で読み取り、「一覧をコピー」して貼る';
+  // 新しい版は、一覧で「更新する」を押したときだけ入れ替える(撮影中に勝手に変えない)
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => {
+    let asked = false;
+    const show = () => $('fresh').hidden = !!cur || !reg.waiting || !navigator.serviceWorker.controller;
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', show));
+    addEventListener('hashchange', show); show();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    $('okNew').onclick = () => { asked = true; reg.waiting?.postMessage('update'); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+  }).catch(() => {});
+}
 
 /* ---------- 明るい表示・暗い表示 ---------- */
 function look(v) {

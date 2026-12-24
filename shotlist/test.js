@@ -25,4 +25,9 @@ eq(C.until(p, '00:30', new Date(2026, 0, 2, 23, 30)), 60);
 eq([C.rel(65), C.rel(0), C.rel(-8), C.rel(null)], ['あと1時間5分', '予定の時刻', '予定を8分過ぎ', '']);
 const a = D([I('A', 1, {u: 5, s: 'done'}), I('B', 2)]), b = D([I('A', 1), I('B', 2, {u: 6, s: 'later'})], {u: 2, title: 'T'}), m = C.merge(a, b);
 eq([m.title, m.items.A.s, m.items.B.s], ['T', 'done', 'later']); eq(C.stable(m), C.stable(C.merge(b, a)));
+// コピーした一覧は、別の端末に同じ形で戻せる
+const src = [{t: '10:00', n: 'メイク(新婦)', m: '控室 / 母', s: 'done'}, {t: '', n: '指輪', m: '', s: 'later'}, {t: '09:00', n: '挙式', m: '', s: ''}];
+const pack = h => C.text(D(src.map((i, k) => I('i' + k, k, i)), h));
+eq(C.unpack(pack({title: '佐藤様'})), {title: '佐藤様', date: '2026-01-02', items: src}); eq(C.unpack(pack({title: ''})).title, '');
+eq(C.unpack('10:00 メイク\n11:00 挙式'), null); eq(C.unpack('2026-01-02\n10:00 メイク'), null); eq(C.unpack(''), null);
 console.log('ok shotlist');
