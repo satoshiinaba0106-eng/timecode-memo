@@ -1,1 +1,1 @@
-{"appId": "jp.tcmemo.app", "appName": "TCメモ", "webDir": "dist/app", "backgroundColor": "#121212", "zoomEnabled": false, "plugins": {"SystemBars": {"style": "DARK", "insetsHandling": "css"}}}
+{"appId": "jp.tcmemo.app", "appName": "TCメモ", "webDir": "dist/app", "backgroundColor": "#1b1b1b", "zoomEnabled": false, "plugins": {"SystemBars": {"style": "DARK", "insetsHandling": "css"}}}

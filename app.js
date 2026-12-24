@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const {FPS, toTC, parse, frameAt, merge, stable, events, slides, slideOf} = Core;
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const COLORS = ['#e8d21d', '#2fd0d6', '#ee6fdc', '#46cf55', '#ff9d3c', '#8fa8ff', '#d8d8d8', '#ff8f88'];
+const COLORS = ['#c4a860', '#6da3a8', '#b586a6', '#86a878', '#c08f66', '#8a99c4', '#a3a3a3', '#bf857e'] // くすませたラベル色;
 const TAGS = [{n: 'ノイズ'}, {n: '言い直し'}, {n: 'ページ送りミス'}, {n: 'デモ', r: true}];
 const PRE = 'tcmemo.s.', PREF = 'tcmemo.pref';
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -58,13 +58,35 @@ async function fileStore() {
     onSnapshot: next => next({docs, metadata: {fromCache: false}}),
   };
 }
+// Web版の2つ目の保存場所。localStorage が一時的に空で返ることがあるため、IndexedDB にも残す
+function idb(mode, act) { // iOS は裏に回ると接続を切ることがあるので、毎回開く
+  return new Promise((ok, ng) => {
+    const o = indexedDB.open('tcmemo', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('s', {keyPath: 'id'});
+    o.onerror = o.onblocked = () => ng(o.error);
+    o.onsuccess = () => {
+      const db = o.result, t = db.transaction('s', mode), q = act(t.objectStore('s'));
+      t.oncomplete = () => { db.close(); ok(q.result); };
+      t.onerror = t.onabort = () => { db.close(); ng(t.error); };
+    };
+  });
+}
+async function idbStore() {
+  const l = await idb('readonly', s => s.getAll());
+  navigator.storage?.persist?.().catch(() => {}); // 端末の空き不足などで消されにくくする
+  return {
+    doc: () => ({set: b => idb('readwrite', s => s.put(b))}),
+    onSnapshot: next => next({docs: l.map(d => ({data: () => d})), metadata: {fromCache: false}}),
+  };
+}
+let shared = false; // ほかの端末からも見られる保存先か
 async function connect() {
   if (native) { col = await fileStore(); return listen(); }
-  if (!window.claude?.use) return;
+  if (!window.claude?.use) { col = await idbStore(); return listen(); }
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   const me = await user?.id();
   if (!db || !me) return;
-  col = db.collection('data/users/' + me);
+  col = db.collection('data/users/' + me); shared = true;
   cloud = 'wait'; status();
   listen();
 }
@@ -84,16 +106,17 @@ function listen() {
       if (!dirty.size && !busy) cloud = 'ok';
       flush();
     }
-    if (changed) render();
+    if (changed) { if (!cur && location.hash.startsWith('#s-')) route(); else render(); } // 開いていた収録に戻る
     status();
   }, () => { col = null; cloud = 'off'; status(); });
 }
 function status() {
   $('saved').textContent = native && cloud !== 'busy' && (cloud === 'ok' || localOK) ? 'このスマホの中に保存されています。機種変更の前にはバックアップを保存してください。'
-    : cloud === 'ok' ? '保存済み。同じアカウントで開けば、パソコンからも見られます。'
+    : cloud === 'ok' && shared ? '保存済み。同じアカウントで開けば、パソコンからも見られます。'
+    : cloud === 'ok' ? 'この端末の中に保存されています。終わったら書き出してください。'
     : cloud === 'busy' ? '保存しています…'
     : !localOK ? 'この端末に保存できません。画面を閉じる前に書き出してください。'
-    : cloud === 'wait' ? 'この端末に保存済み。通信がつながると、ほかの端末からも見られます。'
+    : cloud === 'wait' && shared ? 'この端末に保存済み。通信がつながると、ほかの端末からも見られます。'
     : 'このブラウザの中に保存されています。終わったら書き出してください。';
 }
 
@@ -103,6 +126,23 @@ const running = s => !s.stopAt && (s.mode === 'clock' || s.anchor != null);
 const ended = s => !!s.stopAt && s.end;
 const color = (s, n) => COLORS[Math.max(0, s.tags.findIndex(t => t.n === n)) % COLORS.length];
 const chips = (s, e) => e.t.length ? e.t.map(n => `<span class="tag" style="--c:${color(s, n)}">${esc(n)}</span>`).join('') : '<span class="tag off">未分類</span>';
+
+// 一覧の帯:収録のどのあたりで何が起きたかを、編集ソフトのタイムラインのように見せる
+function strip(s) {
+  const ev = events(s); if (!ev.length) return '';
+  const a = s.mode === 'rec' ? Math.min(s.start, ev[0].f) : ev[0].f, z = Math.max(ev.at(-1).f, s.mode === 'rec' || s.stopAt ? frameAt(s, Date.now()) : 0, a + 1);
+  return `<span class="tl" aria-hidden="true">${ev.map(e => `<i style="left:${(1 + 98 * (e.f - a) / (z - a)).toFixed(2)}%;--c:${e.t.length ? color(s, e.t[0]) : 'var(--dim)'}"></i>`).join('')}</span>`;
+}
+
+/* ---------- 明るい表示・暗い表示 ---------- */
+function look(v) {
+  if (v) { if (v === 'light') document.documentElement.dataset.look = v; else delete document.documentElement.dataset.look; try { localStorage.setItem('tcmemo.look', v); } catch {} }
+  const light = document.documentElement.dataset.look === 'light';
+  document.querySelectorAll('[data-look-btn]').forEach(b => { b.ariaLabel = b.title = light ? '暗い表示にする' : '明るい表示にする'; });
+  document.querySelector('meta[name=theme-color]').content = light ? '#e9e9e9' : '#1b1b1b';
+}
+document.querySelectorAll('[data-look-btn]').forEach(b => b.onclick = e => { look(document.documentElement.dataset.look === 'light' ? 'dark' : 'light'); if (e.detail) b.blur(); });
+look();
 
 function route() {
   const id = location.hash.slice(3);
@@ -117,7 +157,7 @@ function render(bottom) {
   if (!cur) {
     const l = Object.values(all).filter(s => !s.del).sort((a, b) => b.at - a.at);
     $('empty').hidden = l.length > 0; $('list').hidden = !l.length;
-    $('list').innerHTML = l.map(s => `<li><button data-id="${esc(s.id)}"><span><b>${esc(s.title || '無題の収録')}</b><span class="dim">${esc([s.date, s.who].filter(Boolean).join(' '))}</span></span><span class="dim">${s.mode === 'rec' && running(s) ? '<span class="live">収録中</span> ' : ''}${events(s).length}件</span></button></li>`).join('');
+    $('list').innerHTML = l.map(s => `<li><button data-id="${esc(s.id)}"><span class="two"><b>${esc(s.title || '無題の収録')}</b><span class="dim">${s.mode === 'rec' && running(s) ? '<span class="live">収録中</span> ' : ''}${events(s).length}件</span></span><span class="dim">${esc([s.date, s.who].filter(Boolean).join(' '))}</span>${strip(s)}</button></li>`).join('');
     status();
     return;
   }
@@ -134,7 +174,7 @@ function render(bottom) {
   $('mark').textContent = ended(s) ? '書き出す' : on ? 'タイムコードを記録' : fresh ? '収録開始' : '収録を再開';
   const top = log.scrollTop;
   log.innerHTML = ev.map(e => `<li><button class="row" data-id="${esc(e.id)}"><span class="tc">${toTC(e.f, s.fps)}${e.e > -1 && e.e != null ? '<br>〜 ' + toTC(e.e, s.fps) : ''}</span>${slideOf(s, e) != null ? `<span class="pg">S${Number(slideOf(s, e))}</span>` : ''}${e.id === pending ? '' : chips(s, e)}${e.m ? `<span class="memo">${esc(e.m)}</span>` : ''}</button>${e.e === -1 ? `<button data-end="${esc(e.id)}">終わりを記録</button>` : ''}</li>`).join('')
-    || `<li class="none">${on ? '何か起きたら、下の赤いボタンを押してください。' : 'カメラの録画と同時に「収録開始」を押してください。'}</li>`;
+    || `<li class="none">${on ? '何か起きたら、下の大きなボタンを押してください。' : 'カメラの録画と同時に「収録開始」を押してください。'}</li>`;
   const p = pending && s.ev[pending];
   $('pick').hidden = !p;
   if (p) {

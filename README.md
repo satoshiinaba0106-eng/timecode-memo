@@ -14,3 +14,6 @@
 ## 署名鍵
 `release.keystore` と `keystore.properties` は公開・コミットしない。Androidの更新版は**同じ鍵**で署名しないと上書きできない。
 アプリID `jp.tcmemo.app` は、ストアに出したあとは変えられない。
+
+## フォント
+`fonts/noto-sans-jp.woff2` は Noto Sans JP(SIL OFL 1.1、`fonts/OFL.txt`)を、JIS第1水準とかな・英数に絞ったもの。含まれない字は端末のゴシック体で表示される。

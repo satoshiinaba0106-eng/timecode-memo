@@ -3,107 +3,126 @@
 <head>
 <meta charset="utf-8">
 <title>収録タイムコードメモ</title>
-<meta name="claude:search" content="講演や収録の最中に起きた出来事を、タイムコード付きで記録するスマホ向けの道具。大きな赤いボタンで時刻を打ち、ノイズ・言い直し・ページ送りミス・デモなどの種類を選ぶ。スライド番号も「次へ」で一緒に残せる。記録はWord・CSV・テキスト、PremiereとDaVinci Resolve用のマーカーで書き出せる。黒い画面にカラーバーの配色。編集メモ、キューシート、ロギングシート、スクリプター記録とも呼ばれる。">
+<meta name="claude:search" content="講演や収録の最中に起きた出来事を、タイムコード付きで記録するスマホ向けの道具。大きなボタンで時刻を打ち、ノイズ・言い直し・ページ送りミス・デモなどの種類を選ぶ。スライド番号も「次へ」で一緒に残せる。記録はWord・CSV・テキスト、PremiereとDaVinci Resolve用のマーカーで書き出せる。編集ソフトのような落ち着いた灰色の画面で、明るい表示と暗い表示を切り替えられる。編集メモ、キューシート、ロギングシート、スクリプター記録とも呼ばれる。">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#121212">
+<meta name="theme-color" content="#1b1b1b">
+<script>try { if (localStorage.getItem("tcmemo.look") === "light") document.documentElement.dataset.look = "light"; } catch {}</script>
 <style>
-:root{color-scheme:dark;--bg:#121212;--panel:#202020;--line:#3a3a3a;--ink:#f5f5f5;--dim:#b4b4b4;--rec:#dc241c;--top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--bot:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));
---mono:"Chivo Mono",ui-monospace,Menlo,Consolas,monospace;--sans:"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif}
+/* 色は Premiere のような無彩色のパネル。色が付くのは、くすませたラベルと操作の要所だけ */
+@font-face{font-family:"Noto Sans JP";src:url(noto-sans-jp.woff2) format("woff2");font-weight:300 700;font-display:swap}
+:root{color-scheme:dark;--bg:#1b1b1b;--panel:#232323;--raise:#2f2f2f;--field:#181818;--line:#393939;--ink:#dedede;--dim:#a0a0a0;
+--tc:#9dbbd8;--go:#48708f;--rec:#a6524c;--warn:#d99a94;--shade:#000a;--mix:26%;
+--top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--bot:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}
+:root[data-look=light]{color-scheme:light;--bg:#e9e9e9;--panel:#f6f6f6;--raise:#fff;--field:#fff;--line:#d2d2d2;--ink:#2b2b2b;--dim:#646464;
+--tc:#3c6484;--go:#48708f;--rec:#a6524c;--warn:#9a443e;--shade:#0006;--mix:42%}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
-button,input,select{font:inherit;color:inherit}
-button{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 16px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-button.go{background:var(--ink);color:#121212;border-color:var(--ink);font-weight:700}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif;font-feature-settings:"tnum";-webkit-font-smoothing:antialiased;overflow-x:clip}
+/* 明るい画面でも、時計や電池の白い文字が読めるようにする */
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);background:#1b1b1b;z-index:1}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
+button{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--raise);padding:8px 16px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button:active{filter:brightness(.88)}
+button.go,#next{background:var(--go);border-color:var(--go);color:#fff;font-weight:500}
 button.plain{background:none;border-color:transparent;padding-inline:10px}
-button.bad{color:#ff8f88}
-:focus-visible{outline:3px solid #fff;outline-offset:2px}
-h1{font-size:32px;line-height:1.15;margin:0}
-h2{font-size:21px;line-height:1.3;margin:0}
+button.bad{color:var(--warn)}
+button.icon{padding:0;width:44px;flex:none;display:grid;place-items:center}
+.icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:root:not([data-look=light]) .moon,:root[data-look=light] .sun{display:none}
+:focus-visible{outline:2px solid var(--tc);outline-offset:2px}
+h1{font-size:20px;font-weight:500;line-height:1.3;margin:0}
+h2{font-size:17px;font-weight:500;line-height:1.4;margin:0}
+b{font-weight:500}
 p{margin:0}
-.dim{color:var(--dim);font-size:14px}
-.tc{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dim{color:var(--dim);font-size:13px}
+.tc{color:var(--tc);white-space:nowrap}
+.tag{display:inline-flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.tag::before,.tags button::before,.toggles button::before,.trow::before{content:"";flex:none;width:12px;height:12px;border-radius:3px;background:var(--c)}
+.tag.off{color:var(--dim)}.tag.off::before{background:none;border:1px solid var(--dim)}
 
 /* 一覧 */
-#home{min-height:100%;display:flex;flex-direction:column}
-.bars{display:flex;height:clamp(90px,20vh,170px)}.bars i{flex:1}
-.wrap{width:100%;max-width:760px;margin:0 auto;padding:24px 16px}
-.top{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
-#list{list-style:none;margin:24px 0 0;padding:0;border-top:1px solid var(--line)}
-#list li{border-bottom:1px solid var(--line)}
-#list button{display:flex;width:100%;gap:12px;align-items:center;justify-content:space-between;text-align:left;background:none;border:0;border-radius:0;padding:14px 4px}
-#list b{display:block;overflow-wrap:anywhere}
-.live{color:#ff8f88;font-weight:700}
-#empty{margin-top:24px;padding:24px 20px;background:var(--panel);border-radius:8px}
-#empty ol{margin:10px 0 0;padding-left:1.4em}
-
-.base{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}.base button{font-size:14px}#ver{margin-left:auto}
-#fresh{position:fixed;inset:auto 12px max(12px,var(--bot));display:flex;align-items:center;justify-content:space-between;background:#2c2c2c;border:1px solid var(--line);border-radius:12px;padding:10px 10px 10px 16px}
+#home{min-height:100%;padding-top:var(--top);max-width:760px;margin:0 auto}
+#home header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 8px 12px 16px}
+#home header div{display:flex;gap:4px;align-items:center}
+.wrap{padding:4px 16px max(24px,var(--bot))}
+#new{width:100%;min-height:54px;font-size:16px}
+#list{list-style:none;margin:16px 0 0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#list li+li{border-top:1px solid var(--line)}
+#list button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:0;padding:14px 16px}
+#list .two{display:flex;gap:12px;justify-content:space-between;align-items:baseline}
+#list b{font-size:16px;overflow-wrap:anywhere}#list .two .dim{white-space:nowrap}
+.tl{display:block;position:relative;height:16px;margin-top:10px;border-radius:3px;background:var(--bg);overflow:hidden}
+.tl i{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--c)}
+.live{color:var(--warn)}
+#empty{margin-top:16px;padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+#empty ol{margin:10px 0 0;padding-left:1.4em;color:var(--dim)}
+.base{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}.base button{font-size:13px}#ver{margin-left:auto}
+#fresh{position:fixed;inset:auto 12px max(12px,var(--bot));display:flex;align-items:center;justify-content:space-between;background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px 8px 8px 16px}
 
 /* 収録 */
 #desk{padding-top:var(--top);height:100%;height:100dvh;max-width:760px;margin:0 auto;display:flex;flex-direction:column}
-.bar{display:flex;align-items:center;gap:2px;padding:4px 6px}
-.bar h2{flex:1;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.clock{text-align:center;padding:4px 16px 12px;border-bottom:1px solid var(--line)}
-#now{font-size:clamp(38px,12.4vw,88px);line-height:1.1;font-weight:500}
-.state{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
-.state{flex-wrap:nowrap;white-space:nowrap}.state button{font-size:14px;padding-inline:8px}#run{font-size:14px}
-#run.live::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rec);margin-right:6px}
-#log{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 12px;overscroll-behavior:contain}
-#log li{display:flex;align-items:center;border-bottom:1px solid #2a2a2a}
-#log .row{flex:1;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;text-align:left;background:none;border:0;border-radius:0;padding:9px 4px}
-#log .tc{font-size:17px}
-#log .memo{flex-basis:100%;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
-#log .none{color:var(--dim);padding:24px 4px}
-.tag{display:inline-block;background:var(--c);color:#111;font-weight:700;font-size:14px;border-radius:4px;padding:1px 8px;overflow-wrap:anywhere}
-.tag.off{background:none;color:var(--dim);border:1px dashed #777}
-.dock{padding:10px 12px max(12px,var(--bot));border-top:1px solid var(--line);background:var(--bg)}
-#pick{padding-bottom:10px}
-.pickhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.bar{display:flex;align-items:center;gap:0;padding:6px 8px 0}
+.bar h2{flex:1;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar button{font-size:14px}
+#end{font-size:13px;padding:6px 10px;white-space:nowrap;margin-left:4px}
+.clock{text-align:center;padding:6px 16px 4px}
+#now{font-size:clamp(38px,13.4vw,92px);line-height:1.15;font-weight:300;letter-spacing:.01em}
+.state{display:flex;gap:8px;align-items:center;justify-content:center;white-space:nowrap;font-size:13px}
+.state button{padding-inline:8px;color:var(--dim)}
+#run.live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:8px}
+#slide{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,5fr);gap:8px;padding:4px 12px 12px}
+#slide button{min-height:54px;padding-inline:6px}#num{border-color:transparent;background:none;white-space:nowrap;color:var(--dim)}
+#num b{font-size:26px;font-weight:400;color:var(--ink);margin-left:6px}
+#slide #next{font-size:17px}#slide button:disabled{opacity:.35}
+#log{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 16px;overscroll-behavior:contain;background:var(--panel);border-block:1px solid var(--line)}
+#log li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+#log .row{flex:1;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center;text-align:left;background:none;border:0;border-radius:0;padding:10px 0}
+#log .tc{font-size:16px}
+#log .memo{flex-basis:100%;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+#log .none{color:var(--dim);padding:20px 0;border:0}
+#log [data-end]{font-size:13px;padding-inline:12px}
+.pg{font-size:13px;color:var(--dim);white-space:nowrap}
+.dock{padding:12px 12px max(12px,var(--bot))}
+#pick{padding-bottom:12px}
+.pickhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 4px 4px;font-size:14px}
 .tags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.tags button{min-height:62px;background:var(--c);border:0;color:#111;font-weight:700;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
-#toast{display:flex;align-items:center;gap:4px;justify-content:space-between;background:var(--panel);border-radius:8px;padding:4px 4px 4px 14px;margin-bottom:10px;font-size:15px}
-#mark{width:100%;min-height:clamp(84px,15vh,128px);background:var(--rec);border:0;border-radius:14px;color:#fff;font-size:26px;font-weight:700}
-#mark.done{background:var(--ink);color:#121212}
-#mark:active{opacity:.8}
-#end{min-height:44px;font-size:13px;padding:6px 10px;white-space:nowrap}
-#home #toast{margin:0}
-
-#slide{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,5fr);gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
-#slide button{min-height:56px;padding-inline:6px}#num{border-color:transparent;background:none;white-space:nowrap}#num b{font-size:26px;font-variant-numeric:tabular-nums;margin-left:4px}
-#next{background:#3451d1;border-color:#3451d1;font-size:20px;font-weight:700}#slide button:disabled{opacity:.35}
-.pg{font-size:14px;color:var(--dim);white-space:nowrap}
-.srow{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:8px;align-items:center;margin-top:8px}.srow input:not([type=checkbox]){margin:0;font-size:16px}
-.jump{display:flex;gap:8px;align-items:end}.jump label{flex:1;margin-top:12px}
+.tags button{display:flex;align-items:center;gap:10px;min-height:60px;padding:8px 14px;text-align:left;font-size:16px;font-weight:500;line-height:1.3;overflow-wrap:anywhere;background:color-mix(in srgb,var(--c) var(--mix),var(--raise));border-color:color-mix(in srgb,var(--c) 45%,var(--raise))}
+#toast{display:flex;align-items:center;gap:4px;justify-content:space-between;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:2px 4px 2px 14px;margin-bottom:12px;font-size:14px}
+#tact{color:var(--tc);font-weight:500;white-space:nowrap}
+#mark{width:100%;min-height:clamp(80px,14vh,120px);background:var(--rec);border:0;border-radius:8px;color:#fff;font-size:21px;font-weight:500;letter-spacing:.04em}
+#mark.done{background:var(--go)}
 
 /* ダイアログ */
-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:1px solid var(--line);border-radius:12px;background:#1a1a1a;color:var(--ink);padding:20px;overflow-y:auto}
-dialog::backdrop{background:#000b}
-label,.lab{display:block;margin-top:16px;font-size:14px;color:var(--dim)}
-input:not([type=checkbox]),select{display:block;width:100%;min-height:46px;margin-top:4px;font-size:16px;background:#0c0c0c;color:var(--ink);border:1px solid #555;border-radius:8px;padding:8px 12px}
-input.tc{font-size:20px}
-input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));column-gap:12px}
-.chk{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:8px;color:var(--ink)}
+dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px - var(--top));border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:20px;overflow-y:auto}
+dialog::backdrop{background:var(--shade)}
+label,.lab{display:block;margin-top:16px;font-size:13px;color:var(--dim)}
+input:not([type=checkbox]),select{display:block;width:100%;min-height:46px;margin-top:4px;font-size:16px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+input:disabled,select:disabled{opacity:.5}
+input.tc{color:var(--tc);font-size:18px}
+input::placeholder{color:var(--dim);opacity:.7}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;margin:0}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));column-gap:12px}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:8px;color:var(--ink);font-size:15px}
 .foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:22px}
 .foot .left{margin-right:auto}
-.err{color:#ff8f88;font-size:14px;margin-top:8px}
+.err{color:var(--warn);font-size:13px;margin-top:8px}
 .trow{display:flex;gap:8px;align-items:center;margin-top:8px}
-.trow::before{content:"";width:14px;height:32px;border-radius:3px;background:var(--c);flex:none}
 .trow input:not([type=checkbox]){margin:0;flex:1}
 .trow label{margin:0;display:flex;gap:6px;align-items:center;white-space:nowrap;min-height:44px}
 .toggles{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-.toggles button{border:2px solid var(--c)}
-.toggles button[aria-pressed=true]{background:var(--c);color:#111;font-weight:700}
-.paper{background:#fff;color:#111;border-radius:4px;padding:16px;margin-top:16px;max-height:38vh;overflow:auto;font-size:14px}
-.paper h3{margin:0 0 4px;font-size:18px;overflow-wrap:anywhere}
+.toggles button{display:flex;align-items:center;gap:8px}
+.toggles button[aria-pressed=true]{background:color-mix(in srgb,var(--c) var(--mix),var(--raise));border-color:var(--c)}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:8px;align-items:center;margin-top:8px}.srow input:not([type=checkbox]){margin:0;font-size:16px}
+.jump{display:flex;gap:8px;align-items:end}.jump label{flex:1;margin-top:12px}
+.paper{background:#fcfcfc;color:#2b2b2b;--tc:#2b2b2b;border:1px solid var(--line);border-radius:4px;padding:16px;margin-top:16px;max-height:38vh;overflow:auto;font-size:13px}
+.paper h3{margin:0 0 4px;font-size:17px;font-weight:500;overflow-wrap:anywhere}
 .paper table{border-collapse:collapse;width:100%;margin-top:10px}
-.paper td,.paper th{border-bottom:1px solid #ccc;padding:5px 6px 5px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.paper td,.paper th{border-bottom:1px solid #ddd;padding:5px 6px 5px 0;text-align:left;vertical-align:top;font-weight:400;overflow-wrap:anywhere}
 .saves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
-.saves .go{grid-column:1/-1;min-height:54px}
+.saves .go{grid-column:1/-1;min-height:52px}
 @media(min-width:620px){.tags{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-height:620px){.tags button{min-height:48px;font-size:16px}#mark{min-height:64px}#now{font-size:clamp(32px,9vw,48px)}}
+@media(max-height:620px){.tags button{min-height:46px;font-size:15px}#mark{min-height:62px}#now{font-size:clamp(32px,9vw,48px)}#slide button{min-height:46px}#slide{padding-bottom:8px}}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -113,10 +132,10 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
 </head>
 <body>
 
-<main id="home" style="padding-top:var(--top)">
-  <div class="bars" aria-hidden="true"><i style="background:#c9c9c9"></i><i style="background:#e8d21d"></i><i style="background:#2fd0d6"></i><i style="background:#46cf55"></i><i style="background:#ee6fdc"></i><i style="background:#dc241c"></i><i style="background:#3451d1"></i></div>
+<main id="home">
+  <header><h1>収録タイムコードメモ</h1><div><claude-share></claude-share><button class="plain icon" data-look-btn><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></div></header>
   <div class="wrap">
-    <div class="top"><h1>収録タイムコードメモ</h1><div style="display:flex;gap:8px;align-items:center"><button class="go" id="new">新しい収録</button><claude-share></claude-share></div></div>
+    <button class="go" id="new">新しい収録</button>
     <div id="empty"><h2>まだ収録がありません</h2><ol><li>「新しい収録」で講演名とカメラの設定を入れる</li><li>カメラの録画と同時に「収録開始」を押す</li><li>何か起きたら赤いボタン、続けて種類を押す</li><li>右上の「収録終了」を押し、Wordなどで書き出す</li></ol></div>
     <ul id="list"></ul>
     <p class="dim" id="saved" role="status" style="margin-top:16px"></p>
@@ -127,7 +146,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
 <div id="fresh" hidden><span>新しい版があります</span><button class="go" id="okNew">更新する</button></div>
 
 <main id="desk" hidden>
-  <div class="bar"><button class="plain" id="back">一覧</button><h2 id="ttl"></h2><button class="plain" id="set">設定</button><button id="out">書き出し</button><button id="end">収録終了</button></div>
+  <div class="bar"><button class="plain" id="back">一覧</button><h2 id="ttl"></h2><button class="plain icon" data-look-btn><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></g><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button><button class="plain" id="set">設定</button><button id="out">書き出し</button><button id="end">収録終了</button></div>
   <div class="clock">
     <div id="now" class="tc" role="timer" aria-live="off">00:00:00:00</div>
     <div class="state"><span class="dim" id="run"></span><button class="plain" id="undoStop">停止を取り消す</button><button class="plain" id="sync">カメラ合わせ</button></div>
@@ -145,12 +164,12 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
   <h2 id="hSet">収録の設定</h2>
   <label>講演名<input id="fTitle" autocomplete="off" placeholder="例:第3回 社内研修"></label>
   <label>講演者<input id="fWho" autocomplete="off"></label>
-  <div class="two">
+  <div class="duo">
     <label>タイムコードの進み方<select id="fMode"><option value="rec">収録開始からの経過(レックラン)</option><option value="clock">現在時刻(フリーラン)</option></select></label>
     <label>フレームレート<select id="fFps"></select></label>
   </div>
   <p class="dim" id="lock" hidden style="margin-top:6px">記録があるため、進み方とフレームレートは変更できません。</p>
-  <div class="two">
+  <div class="duo">
     <label id="lStart">開始タイムコード<input id="fStart" class="tc" inputmode="numeric" autocomplete="off"></label>
     <label>押し遅れの補正<select id="fLead"><option value="0">なし(押した瞬間)</option><option value="1">1秒前を記録</option><option value="2">2秒前を記録</option><option value="3">3秒前を記録</option><option value="5">5秒前を記録</option></select></label>
   </div>
@@ -173,7 +192,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#fff;flex:none;margin:0
 
 <dialog id="dEv" aria-labelledby="hEv">
   <h2 id="hEv">記録を直す</h2>
-  <div class="two"><label>タイムコード<input id="fIn" class="tc" inputmode="numeric" autocomplete="off"></label><label>終わり(区間のとき)<input id="fEnd" class="tc" inputmode="numeric" autocomplete="off"></label></div>
+  <div class="duo"><label>タイムコード<input id="fIn" class="tc" inputmode="numeric" autocomplete="off"></label><label>終わり(区間のとき)<input id="fEnd" class="tc" inputmode="numeric" autocomplete="off"></label></div>
   <div class="lab">種類(複数選べます)</div><div class="toggles" id="fEvTags"></div>
   <label id="lPg">スライド番号(空欄なら切り替えの記録に合わせます)<input id="fPg" inputmode="numeric" maxlength="4" autocomplete="off"></label>
   <label>メモ<input id="fMemo" autocomplete="off" placeholder="例:咳の音"></label>
