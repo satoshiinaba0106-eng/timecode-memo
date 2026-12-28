@@ -1,6 +1,6 @@
 // タイムコード計算、記録の統合、書き出し。画面には触れない。
 const Core = (() => {
-  const VERSION = '1.4.0'; // package.json と同じ値(npm run build が確かめる)
+  const VERSION = '1.5.0'; // package.json と同じ値(npm run build が確かめる)
   const FPS = {
     '29.97df': {label: '29.97 DF(ドロップ)', n: 30, rate: 30000 / 1001, drop: 2},
     '29.97':   {label: '29.97 NDF', n: 30, rate: 30000 / 1001, drop: 0},
@@ -65,6 +65,12 @@ const Core = (() => {
     const {ev: ea, ...ha} = a, {ev: eb, ...hb} = b, ev = {...ea};
     for (const id in eb) ev[id] = ev[id] ? newer(ev[id], eb[id]) : eb[id];
     return {...newer(ha, hb), ev};
+  }
+
+  // 時刻 at が、どの録音の何秒目か。少し前(pre 秒)から聞けるようにする。録音していない時刻なら null
+  function locate(segs, at, pre = 5) {
+    const i = segs.findIndex(g => at >= g.at && at <= g.end);
+    return i < 0 ? null : {i, sec: Math.max(0, (at - segs[i].at) / 1000 - pre)};
   }
 
   const live = s => Object.values(s.ev).filter(e => !e.x);
@@ -202,6 +208,6 @@ const Core = (() => {
       'word/document.xml': `${X}<w:document ${W}><w:body>${para(run(i.title), 'Heading1')}${i.meta.map(m => para(run(m[0] + ':', '<w:b/>') + run(m[1]))).join('')}<w:p/>${main}<w:p/>${second}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="600" w:footer="600" w:gutter="0"/></w:sectPr></w:body></w:document>`,
     });
   }
-  return {VERSION, FPS, toTC, parse, frameAt, merge, stable, events, slides, autoSlide, slideOf, rows, slideRows, info, span, text, csv, docx, edl, xmeml, markers, backup, restore};
+  return {VERSION, FPS, toTC, parse, locate, frameAt, merge, stable, events, slides, autoSlide, slideOf, rows, slideRows, info, span, text, csv, docx, edl, xmeml, markers, backup, restore};
 })();
 if (typeof module !== 'undefined') module.exports = Core;

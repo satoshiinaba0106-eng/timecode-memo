@@ -5,7 +5,7 @@ if (require('./core.js').VERSION !== version) throw Error('core.js の VERSION �
 const must = (s, a, b) => { if (!s.includes(a)) throw Error('見つかりません: ' + a); return s.replace(a, b); };
 const base = must(read('index.html'), 'initial-scale=1"', 'initial-scale=1,viewport-fit=cover"');
 const head = '<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<meta name="apple-mobile-web-app-title" content="TCメモ">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n</head>';
-const put = (dir, html) => { fs.rmSync(dir, {recursive: true, force: true}); fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(dir + '/index.html', html); for (const f of ['core.js', 'app.js']) fs.copyFileSync(f, `${dir}/${f}`); fs.copyFileSync('fonts/noto-sans-jp.woff2', dir + '/noto-sans-jp.woff2'); };
+const put = (dir, html) => { fs.rmSync(dir, {recursive: true, force: true}); fs.mkdirSync(dir, {recursive: true}); fs.writeFileSync(dir + '/index.html', html); for (const f of ['core.js', 'rec.js', 'app.js']) fs.copyFileSync(f, `${dir}/${f}`); fs.copyFileSync('fonts/noto-sans-jp.woff2', dir + '/noto-sans-jp.woff2'); };
 put('dist/web', must(must(base, '</head>', head), '<!--app-->', '<script>window.TC_PWA = true</script>\n'));
 for (const f of ['icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) fs.copyFileSync('icons/' + f, 'dist/web/' + f);
 fs.writeFileSync('dist/web/manifest.webmanifest', JSON.stringify({name: '収録タイムコードメモ', short_name: 'TCメモ', lang: 'ja', start_url: './', scope: './', display: 'standalone', background_color: '#1b1b1b', theme_color: '#1b1b1b',

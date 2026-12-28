@@ -1,6 +1,6 @@
 # 収録タイムコードメモ(TCメモ)
 
-1つのソース(`index.html` `core.js` `app.js`)から、Web版・iPhone版・Android版を作る。
+1つのソース(`index.html` `core.js` `rec.js` `app.js`)から、Web版・iPhone版・Android版を作る。
 
 ## 新しい版を出す
 1. `package.json` の `version`、`core.js` の `VERSION`、`ios/App/App.xcodeproj` の `MARKETING_VERSION` を同じ値に上げ、`CHANGELOG.md` に書く

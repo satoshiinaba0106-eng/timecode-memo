@@ -122,6 +122,7 @@ function status() {
 
 /* ---------- 画面 ---------- */
 const S = () => all[cur];
+const audioExt = type => type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
 const running = s => !s.stopAt && (s.mode === 'clock' || s.anchor != null);
 const ended = s => !!s.stopAt && s.end;
 const color = (s, n) => COLORS[Math.max(0, s.tags.findIndex(t => t.n === n)) % COLORS.length];
@@ -157,7 +158,7 @@ function render(bottom) {
   if (!cur) {
     const l = Object.values(all).filter(s => !s.del).sort((a, b) => b.at - a.at);
     $('empty').hidden = l.length > 0; $('list').hidden = !l.length;
-    $('list').innerHTML = l.map(s => `<li><button data-id="${esc(s.id)}"><span class="two"><b>${esc(s.title || '無題の収録')}</b><span class="dim">${s.mode === 'rec' && running(s) ? '<span class="live">収録中</span> ' : ''}${events(s).length}件</span></span><span class="dim">${esc([s.date, s.who].filter(Boolean).join(' '))}</span>${strip(s)}</button></li>`).join('');
+    $('list').innerHTML = l.map(s => `<li><button data-id="${esc(s.id)}"><span class="two"><b>${esc(s.title || '無題の収録')}</b><span class="dim">${s.mode === 'rec' && running(s) ? '<span class="live">収録中</span> ' : ''}${Rec.sid === s.id ? '<span class="live">録音中</span> ' : ''}${events(s).length}件</span></span><span class="dim">${esc([s.date, s.who].filter(Boolean).join(' '))}</span>${strip(s)}</button></li>`).join('');
     status();
     return;
   }
@@ -168,6 +169,7 @@ function render(bottom) {
   $('run').className = on && s.mode === 'rec' ? 'live' : 'dim';
   $('end').hidden = !on; $('out').hidden = on; $('undoStop').hidden = !s.stopAt;
   $('undoStop').textContent = ended(s) ? '終了を取り消す' : '停止を取り消す';
+  drawMic();
   $('slide').hidden = !s.sl; $('cn').textContent = nowSlide(s);
   $('next').disabled = ended(s); $('prev').disabled = ended(s) || nowSlide(s) <= 1;
   $('mark').className = ended(s) ? 'done' : '';
@@ -200,11 +202,24 @@ $('tact').onclick = () => { $('toast').hidden = true; tfn(); };
 let lock;
 async function wake() { // 収録中は画面を消さない(使えない環境では何もしない)
   try {
-    if (cur && document.visibilityState === 'visible') { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); }
+    if ((cur || Rec.sid) && document.visibilityState === 'visible') { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); }
     else { await lock?.release(); lock = null; }
   } catch {}
 }
 document.addEventListener('visibilitychange', wake);
+
+/* ---------- 録音 ---------- */
+// タイムコードの記録とは独立。録音に失敗しても、記録は続けられる
+function drawMic() {
+  const s = S(), b = $('mic'), here = !!s && Rec.sid === s.id;
+  b.hidden = !s || !(here || (s.au && !ended(s)));
+  if (b.hidden) return;
+  b.textContent = Rec.error ? `⚠ ${Rec.error}(押して再開)` : !here ? '録音を開始' : Rec.since ? '● 録音中(押して停止)' : 'マイクを準備中…';
+  b.className = Rec.error || here ? 'live' : '';
+}
+const record = () => { const s = S(); if (s.au && Rec.supported && !ended(s)) Rec.start(s.id); };
+Rec.onchange = () => { if (cur) drawMic(); else render(); wake(); };
+$('mic').onclick = e => { e.currentTarget.blur(); if (Rec.sid === cur && !Rec.error) return Rec.stop(); Rec.stop(); record(); };
 
 /* ---------- 記録 ---------- */
 let downAt = 0, startedAt = 0, endedAt = 0;
@@ -213,7 +228,7 @@ $('mark').onclick = () => { const n = Date.now(); hit(n - downAt < 1500 ? downAt
 function hit(at) { // at = 指が触れた瞬間
   const s = S(); wake();
   if (ended(s)) { if (at - endedAt > 600) $('out').click(); return; }
-  if (!running(s)) { startedAt = at; head(s, s.mode === 'clock' ? {stopAt: null} : {base: frameAt(s, at), anchor: at, stopAt: null}); firstSlide(at); return render(); }
+  if (!running(s)) { startedAt = at; head(s, s.mode === 'clock' ? {stopAt: null} : {base: frameAt(s, at), anchor: at, stopAt: null}); firstSlide(at); record(); return render(); }
   if (at - startedAt < 600) return; // 収録開始の二度押し対策
   navigator.vibrate?.(30);
   const f = Math.max(0, frameAt(s, at) - Math.round((s.lead || 0) * FPS[s.fps].rate));
@@ -244,12 +259,13 @@ $('log').onclick = e => {
 let askAt = 0;
 $('end').onclick = () => { askAt = Date.now(); $('dEnd').showModal(); $('goOn').focus(); };
 const stop = end => {
+  if (Rec.sid === cur) Rec.stop();
   head(S(), {stopAt: askAt, end}); endedAt = Date.now(); pending = null; $('toast').hidden = true;
   $('dEnd').close(); render(true);
 };
 $('okEnd').onclick = () => stop(true);
 $('okPause').onclick = () => stop(false);
-$('undoStop').onclick = () => { head(S(), {stopAt: null, end: false}); render(); };
+$('undoStop').onclick = () => { head(S(), {stopAt: null, end: false}); record(); render(); };
 addEventListener('keydown', e => { // パソコン用:スペースで記録、数字で種類
   if (!cur || e.repeat || e.isComposing || document.querySelector('dialog[open]')) return;
   if (e.code === 'Space' && document.activeElement === document.body) { e.preventDefault(); hit(Date.now()); }
@@ -315,10 +331,11 @@ $('fTags').onclick = e => { const b = e.target.closest('button'); if (b) { const
 $('fMode').onchange = () => $('lStart').hidden = $('fMode').value === 'clock';
 function openSet(s) {
   editing = s?.id || null;
-  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, sl: true, by: '', tags: TAGS, ...readLS(PREF)};
+  const v = s || {title: '', who: '', mode: 'rec', fps: '29.97df', start: 0, lead: 0, sl: true, au: false, by: '', tags: TAGS, ...readLS(PREF)};
   $('hSet').textContent = s ? '収録の設定' : '新しい収録';
   $('okSet').textContent = s ? '保存' : '収録画面へ';
   $('fSl').checked = !!v.sl;
+  $('fAu').checked = !!v.au && Rec.supported; $('lAu').hidden = !Rec.supported;
   $('fTitle').value = v.title; $('fWho').value = v.who; $('fBy').value = v.by || ''; $('fMode').value = v.mode; $('fFps').value = v.fps; $('fLead').value = v.lead;
   $('fStart').value = toTC(v.start, v.fps);
   const locked = !!s && (events(s).length > 0 || slides(s).length > 1 || s.anchor != null || !!s.stopAt || s.base !== s.start);
@@ -332,13 +349,14 @@ $('okSet').onclick = () => {
   if (start == null) return $('eSet').textContent = '開始タイムコードは 01:00:00:00 か、数字8けたで入れてください。';
   if (!tags.length) return $('eSet').textContent = '種類を1つ以上入れてください。';
   if (new Set(tags.map(t => t.n)).size < tags.length) return $('eSet').textContent = '同じ名前の種類があります。';
-  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), by: $('fBy').value.trim(), lead: +$('fLead').value, sl: $('fSl').checked, tags};
+  const v = {title: $('fTitle').value.trim(), who: $('fWho').value.trim(), by: $('fBy').value.trim(), lead: +$('fLead').value, sl: $('fSl').checked, au: $('fAu').checked, tags};
   const tech = {mode: $('fMode').value, fps, start};
-  writeLS(PREF, {...tech, lead: v.lead, sl: v.sl, by: v.by, tags});
+  writeLS(PREF, {...tech, lead: v.lead, sl: v.sl, au: v.au, by: v.by, tags});
   if (editing) {
     const s = all[editing];
     if ($('fFps').disabled) head(s, v);
     else { slides(s).forEach(x => put(S(), {...x, x: true})); head(S(), {...v, ...tech, base: start}); } // 時刻の数え方が変わるので付け直す
+    if (!v.au && Rec.sid === editing) Rec.stop();
     firstSlide(Date.now()); render();
   } else {
     const n = Date.now(), id = uid();
@@ -350,6 +368,7 @@ $('okSet').onclick = () => {
 };
 $('delS').onclick = () => $('dAsk').showModal();
 $('okAsk').onclick = () => {
+  Rec.remove(editing).catch(() => {});
   save({id: editing, at: all[editing].at, u: Date.now(), del: true});
   $('dAsk').close(); $('dSet').close(); location.hash = 'list';
 };
@@ -388,7 +407,28 @@ function editEv(id) {
   const names = [...new Set([...s.tags.map(t => t.n), ...e.t])];
   $('fEvTags').innerHTML = names.map(n => `<button data-n="${esc(n)}" aria-pressed="${e.t.includes(n)}" style="--c:${color(s, n)}">${esc(n)}</button>`).join('');
   $('dEv').showModal();
+  loadPlayer(e);
 }
+let playURL = '', playFor = 0;
+function unloadPlayer() {
+  playFor++; const a = $('audio');
+  a.pause(); a.removeAttribute('src'); a.load();
+  if (playURL) URL.revokeObjectURL(playURL);
+  playURL = ''; $('play').hidden = true;
+}
+async function loadPlayer(e) { // この記録の場面に録音があれば、その少し前に頭出しする
+  unloadPlayer();
+  const my = playFor, segs = await Rec.segments(cur).catch(() => []), hit = Core.locate(segs, e.at);
+  if (my !== playFor || !hit) return;
+  const g = segs[hit.i], busy = Rec.sid === cur; // 録音中に再生すると、その音も録れてしまう
+  $('play').hidden = false; $('audio').hidden = busy;
+  $('playMsg').textContent = busy ? 'この場面の録音があります。録音を止めると聞けます。' : 'この場面の録音(5秒前から)';
+  if (busy) return;
+  const a = $('audio');
+  a.onloadedmetadata = () => a.currentTime = hit.sec;
+  a.src = playURL = URL.createObjectURL(new Blob(g.chunks, {type: g.type}));
+}
+$('dEv').addEventListener('close', unloadPlayer);
 $('fEvTags').onclick = e => { const b = e.target.closest('button'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
 $('okEv').onclick = () => {
   const s = S(), e = s.ev[evId], f = parse($('fIn').value, s.fps), raw = $('fEnd').value.trim(), end = raw ? parse(raw, s.fps) : null;
@@ -410,23 +450,50 @@ $('out').onclick = () => {
   const s = S(), i = Core.info(s), r = Core.rows(s), sr = Core.slideRows(s);
   $('paper').innerHTML = `<h3>${esc(i.title)}</h3>${i.meta.map(m => `<div>${m[0]}:${esc(m[1])}</div>`).join('')}<table>${r.map(x => `<tr><td class="tc">${x.tc}${x.end ? '<br>〜 ' + x.end : ''}</td><td>${x.slide !== '' ? 'S' + Number(x.slide) : ''}</td><td><b>${esc(x.tags)}</b>${x.memo ? '<br>' + esc(x.memo) : ''}</td></tr>`).join('') || '<tr><td>記録はまだありません。</td></tr>'}</table>${sr.length ? `<table><tr><th colspan="2">スライドの切り替え</th></tr>${sr.map(x => `<tr><td class="tc">${x.tc}</td><td>スライド${Number(x.slide)}</td></tr>`).join('')}</table>` : ''}`;
   $('xMsg').textContent = ''; $('dOut').showModal();
+  drawAudio();
+};
+let audio = [];
+async function drawAudio() {
+  const id = cur;
+  $('xAudio').innerHTML = ''; $('xAudioDel').hidden = true; audio = [];
+  const l = await Rec.segments(id).catch(() => []);
+  if (id !== cur) return;
+  audio = l;
+  $('xAudio').innerHTML = l.map((g, i) => `<button data-i="${i}">録音${i + 1}を保存(${new Date(g.at).toTimeString().slice(0, 5)}から約${Math.max(1, Math.round((g.end - g.at) / 60000))}分)</button>`).join('');
+  $('xAudioDel').hidden = !l.length || Rec.sid === id;
+  $('xAudioDel').textContent = 'この収録の録音を削除';
+}
+$('xAudio').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const g = audio[b.dataset.i];
+  give(audioExt(g.type), g.chunks, `録音${+b.dataset.i + 1}`, g.type.split(';')[0]);
+};
+let delAsk = 0;
+$('xAudioDel').onclick = async () => {
+  if (Date.now() - delAsk > 5000) { delAsk = Date.now(); return $('xAudioDel').textContent = 'もう一度押すと削除します(元に戻せません)'; }
+  delAsk = 0; await Rec.remove(cur); drawAudio(); $('xMsg').textContent = '録音を削除しました。記録は残っています。';
 };
 const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : null;
 const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t); };
 // ファイルを渡して、結果の文を返す
-async function deliver(filename, data) {
+async function deliver(filename, data, type = '') { // data は文字列、バイト列、または音声の断片の配列
   try {
     if (native) {
-      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-      const {uri} = await native.fs.writeFile({path: filename, directory: 'CACHE', data: b64(bytes)});
+      // 録音は大きいので、断片ごとに書き足す
+      const parts = Array.isArray(data) ? data : [typeof data === 'string' ? new TextEncoder().encode(data) : data];
+      let uri;
+      for (const [i, p] of parts.entries()) {
+        const bytes = p instanceof Blob ? new Uint8Array(await p.arrayBuffer()) : p, o = {path: filename, directory: 'CACHE', data: b64(bytes)};
+        if (i) await native.fs.appendFile(o); else ({uri} = await native.fs.writeFile(o));
+      }
       await native.share.share({title: filename, files: [uri]});
       return `${filename} を共有画面に渡しました。`;
     }
     if (dl) {
       const d = await dl; if (!d) throw {code: 'unavailable'};
-      await d.save({filename, data}); return `${filename} を保存しました。`;
+      await d.save({filename, data: Array.isArray(data) ? new Blob(data, {type}) : data}); return `${filename} を保存しました。`;
     }
-    const file = new File([data], filename);
+    const file = new File(Array.isArray(data) ? data : [data], filename, {type});
     if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files: [file]})) {
       await navigator.share({files: [file]}); return `${filename} を共有画面に渡しました。`;
     }
@@ -437,10 +504,10 @@ async function deliver(filename, data) {
     return e.code === 'declined' || e.name === 'AbortError' || /cancel/i.test(e.message) ? '保存をやめました。' : e.code === 'rate_limited' ? '少し待ってから、もう一度押してください。' : 'この画面ではファイルを保存できません。「文章としてコピー」か、別のブラウザで試してください。';
   }
 }
-async function give(ext, data, kind = 'タイムコード') {
+async function give(ext, data, kind = 'タイムコード', type) {
   const s = S(), filename = `${s.date}_${(s.title || '無題の収録').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40)}_${kind}.${ext}`;
   $('xMsg').textContent = '保存の準備をしています…';
-  $('xMsg').textContent = await deliver(filename, data);
+  $('xMsg').textContent = await deliver(filename, data, type);
 }
 $('xDocx').onclick = () => give('docx', Core.docx(S()));
 $('xCsv').onclick = () => give('csv', Core.csv(S()));

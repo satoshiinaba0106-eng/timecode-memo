@@ -70,6 +70,9 @@ p{margin:0}
 #now{font-size:clamp(38px,13.4vw,92px);line-height:1.15;font-weight:300;letter-spacing:.01em}
 .state{display:flex;gap:8px;align-items:center;justify-content:center;white-space:nowrap;font-size:13px}
 .state button{padding-inline:8px;color:var(--dim)}
+#mic{font-size:13px;color:var(--dim)}#mic.live{color:var(--warn)}
+#audio{display:block;width:100%;margin-top:6px}
+#xAudio button{grid-column:1/-1}#xAudio:empty{display:none}
 #run.live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:8px}
 #slide{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,5fr);gap:8px;padding:4px 12px 12px}
 #slide button{min-height:54px;padding-inline:6px}#num{border-color:transparent;background:none;white-space:nowrap;color:var(--dim)}
@@ -145,6 +148,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
   <div class="clock">
     <div id="now" class="tc" role="timer" aria-live="off">00:00:00:00</div>
     <div class="state"><span class="dim" id="run"></span><button class="plain" id="undoStop">停止を取り消す</button><button class="plain" id="sync">カメラ合わせ</button></div>
+    <button class="plain" id="mic" hidden></button>
   </div>
   <div id="slide" hidden><button id="prev" aria-label="前のスライドへ戻す">戻る</button><button id="num" aria-haspopup="dialog">スライド <b id="cn"></b></button><button id="next">次へ</button></div>
   <ol id="log"></ol>
@@ -169,6 +173,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
     <label>押し遅れの補正<select id="fLead"><option value="0">なし(押した瞬間)</option><option value="1">1秒前を記録</option><option value="2">2秒前を記録</option><option value="3">3秒前を記録</option><option value="5">5秒前を記録</option></select></label>
   </div>
   <label class="chk"><input type="checkbox" id="fSl">スライド番号を記録する</label>
+  <label class="chk" id="lAu"><input type="checkbox" id="fAu">収録中の音声を録音する(この端末の中だけに保存)</label>
   <div class="lab">ボタンの種類(「区間」は終わりの時刻も記録)</div>
   <div id="fTags"></div>
   <button id="addTag" style="margin-top:8px">種類を追加</button>
@@ -191,6 +196,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
   <div class="lab">種類(複数選べます)</div><div class="toggles" id="fEvTags"></div>
   <label id="lPg">スライド番号(空欄なら切り替えの記録に合わせます)<input id="fPg" inputmode="numeric" maxlength="4" autocomplete="off"></label>
   <label>メモ<input id="fMemo" autocomplete="off" placeholder="例:咳の音"></label>
+  <div id="play" hidden><div class="lab" id="playMsg"></div><audio id="audio" controls preload="metadata"></audio></div>
   <p class="err" id="eEv" role="alert"></p>
   <div class="foot"><button class="plain bad left" id="delEv">この記録を削除</button><button data-close>やめる</button><button class="go" id="okEv">保存</button></div>
 </dialog>
@@ -208,6 +214,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
   <h2 id="hOut">書き出し</h2>
   <div class="paper" id="paper" tabindex="0"></div>
   <div class="saves"><button class="go" id="xDocx">Wordで保存</button><button id="xCsv">CSVで保存</button><button id="xTxt">テキストで保存</button><button id="xMark" style="grid-column:1/-1">Premiere・DaVinci用マーカー(ZIP)</button><button id="xCopy" style="grid-column:1/-1">文章としてコピー</button></div>
+  <div class="saves" id="xAudio"></div>
+  <button class="plain bad" id="xAudioDel" hidden>この収録の録音を削除</button>
   <p class="dim" id="xMsg" role="status" style="margin-top:10px"></p>
   <div class="foot"><button data-close>閉じる</button></div>
 </dialog>
@@ -224,6 +232,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);flex:none;mar
 </dialog>
 
 <!--app--><script src="core.js"></script>
+<script src="rec.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

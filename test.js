@@ -62,3 +62,8 @@ console.log('ok by');
   assert(C.xmeml({...e, ev: {a: {...e.ev.a, t: []}}}).includes('<pproColor>4294967295<'));
 }
 console.log('ok colors');
+// 記録の場面が、録音の何秒目か
+const segs = [{at: 10000, end: 70000}, {at: 100000, end: 130000}];
+assert.deepEqual(C.locate(segs, 40000), {i: 0, sec: 25}); assert.deepEqual(C.locate(segs, 102000), {i: 1, sec: 0});
+for (const at of [5000, 80000, 140000]) assert.equal(C.locate(segs, at), null);
+console.log('ok audio');
