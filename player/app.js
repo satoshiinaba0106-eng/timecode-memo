@@ -207,7 +207,7 @@ function popup(set, title, body) {
   }).catch(() => {}); // 許可されなければ手で動かす
   return w;
 }
-function showOuts() { $('outs').textContent = outs.size ? `出力画面 ${outs.size}枚` : '出力画面は開いていません'; }
+function showOuts() { $('addout').textContent = outs.size ? `出力画面を追加(${outs.size}枚表示中)` : '出力画面を開く'; }
 $('addout').onclick = () => {
   const w = popup(outs, '出力', '<style>canvas{width:100%;height:100%;object-fit:contain;display:block}</style><canvas></canvas>'); if (!w) return;
   const cv = w.document.querySelector('canvas'), x = cv.getContext('2d', {alpha: false});
@@ -226,46 +226,55 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (l
 // ---- 画面の更新 ----
 const vx = $('view').getContext('2d', {alpha: false});
 const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
-let seeking = false;
+let seeking = false, shown;
+const knob = el => el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%'); // つまみの左側を明るくする
+function picture(el, c) { // 縮小画像がなければ、色か種類の名前
+  el.style.background = c?.type === 'color' ? c.color : ''; el.style.backgroundImage = c?.thumb ? `url(${c.thumb})` : '';
+  el.textContent = c && !c.thumb && c.type !== 'color' ? C.TYPES[c.type] : '';
+}
+function showNext(n) {
+  const k = n ? [n.id, n.name, n.color, n.thumb.length].join() : ''; if (k === shown) return; shown = k;
+  document.body.classList.toggle('armed', !!n); picture($('nextpic'), n);
+  const b = document.createElement('b'); b.textContent = '次'; $('nextname').replaceChildren(...n ? [b, n.name] : []);
+}
 function paint() {
   requestAnimationFrame(paint);
   if (performance.now() - drawn > (outs.size ? 40 : 4)) draw();
   const v = $('view'), vh = Math.round(960 * stage.height / stage.width); if (v.height !== vh) v.height = vh;
   vx.drawImage(stage, 0, 0, v.width, v.height);
   const l = live, {a, b} = l ? C.span(l.cue) : {a: 0, b: 0}, p = l ? pos(l) : 0, left = l ? Math.max(0, (b - p) / rate(l)) : 0;
-  const st = pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
+  const st = testing ? 'テスト表示中' : black ? '暗転中' : pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
   text($('state'), st); $('state').className = l?.on && !l.held ? 'on' : '';
-  text($('nowname'), l ? l.cue.name : ''); const rem = !l ? '--:--.-' : C.time(left); text($('left'), rem);
-  const soon = !!l && l.on && !l.more && left <= 10; $('left').className = soon ? 'soon' : '';
+  text($('nowname'), l ? l.cue.name : ''); const rem = C.time(left); text($('left'), rem);
+  const soon = !!l && l.on && !l.more && left <= 10; $('left').className = soon ? 'soon' : l ? '' : 'idle'; document.body.classList.toggle('onair', !!l && !black && !testing);
   text($('past'), C.time((p - a) / (l ? rate(l) : 1))); text($('all'), l ? C.time((b - a) / rate(l)) : C.time(0));
-  const n = byId(nextId); text($('nextname'), n ? '次: ' + n.name : '');
-  $('seek').disabled = !l || !isFinite(b); if (!seeking) $('seek').value = l && isFinite(b) ? (p - a) / (b - a || 1) : 0;
-  text($('play'), l?.on && !l.held ? '一時停止' : '再生'); $('unloop').disabled = !l?.more; $('go').disabled = !n;
+  const n = byId(nextId); showNext(n);
+  $('seek').disabled = !l || !isFinite(b); if (!seeking) $('seek').value = l && isFinite(b) ? (p - a) / (b - a || 1) : 0; knob($('seek'));
+  text($('play'), l?.on && !l.held ? '一時停止' : '再生'); $('unloop').hidden = !l?.more; $('go').disabled = !n;
   const row = l && $('list').querySelector('.live .fill'); if (row) row.style.width = isFinite(b) ? (p - a) / (b - a || 1) * 100 + '%' : 0;
   const same = l && sel === l.cue.id && C.isMedia(l.cue); $('run').hidden = !same; if (same) $('run').style.left = p / l.cue.dur * 100 + '%';
   if (meter) { meter.getFloatTimeDomainData(meterBuf); let k = 0; for (const s of meterBuf) k = Math.max(k, Math.abs(s)); const db = k ? 20 * Math.log10(k) : -60; $('meter').firstElementChild.style.width = Math.max(0, Math.min(100, -db / 60 * 100)) + '%'; }
   for (const w of timers) { const q = id => w.document.getElementById(id); if (!q('l')) continue; text(q('n'), l ? l.cue.name : ''); text(q('l'), rem); q('l').style.color = soon ? '#ff6b60' : ''; text(q('x'), n ? '次: ' + n.name : ''); }
 }
 
-const AFTER = {stop: '停止', hold: '最後の絵で止める', next: '次へ進む', goto: '指定へ飛ぶ'};
+const AFTER = {stop: '', hold: '最後の絵で止める', next: '次へ進む', goto: '指定へ飛ぶ'};
 function renderList() {
-  const box = $('list'); $('empty').hidden = cues().length > 0;
+  const box = $('list'); const none = !cues().length; $('empty').hidden = !none; box.hidden = $('listbar').hidden = none; document.body.classList.toggle('blank', none);
   box.replaceChildren(...cues().map((c, i) => {
     const li = document.createElement('li'); li.dataset.id = c.id; li.draggable = true;
     const on = live?.cue === c; li.className = [sel === c.id && 'sel', on && 'live', nextId === c.id && 'nx'].filter(Boolean).join(' ');
-    li.style.setProperty('--c', c.tag || 'transparent');
     const add = (cls, s) => { const d = document.createElement('div'); d.className = cls; if (s != null) d.textContent = s; li.append(d); return d; };
-    add('fill'); add('strip'); add('no', i + 1);
-    const th = add('th', c.thumb || c.type === 'color' ? '' : C.TYPES[c.type]); if (c.thumb) th.style.backgroundImage = `url(${c.thumb})`; if (c.type === 'color') th.style.background = c.color;
+    add('fill'); add('no', i + 1);
+    picture(add('th'), c);
     const m = add(''), nm = document.createElement('div'), sb = document.createElement('div'), bad = errs.get(c.id) || (c.type !== 'color' && !urls.has(c.id) && 'ファイルが見つかりません');
-    nm.className = 'nm'; nm.textContent = c.name; sb.className = 'sub dim' + (bad ? ' bad' : ''); sb.textContent = bad || c.note || C.TYPES[c.type]; m.append(nm, sb);
+    nm.className = 'nm'; nm.textContent = c.name; if (c.tag) { const d = document.createElement('i'); d.style.setProperty('--c', c.tag); nm.prepend(d); } sb.className = 'sub dim' + (bad ? ' bad' : ''); sb.textContent = bad || c.note; m.append(nm); if (sb.textContent) m.append(sb);
     const g = cues().findIndex(x => x.id === c.goto);
-    add('dim after', (c.loop === 0 ? 'ループ・' : c.loop > 1 ? c.loop + '回・' : '') + (c.end === 'goto' && g >= 0 ? `${g + 1}へ飛ぶ` : AFTER[c.end]));
+    add('dim after', [c.loop === 0 ? 'ループ' : c.loop > 1 ? c.loop + '回' : '', c.end === 'goto' && g >= 0 ? `${g + 1}へ飛ぶ` : AFTER[c.end]].filter(Boolean).join('、'));
     add('ln', isFinite(C.pass(c)) ? C.time(C.pass(c)) : C.isMedia(c) ? '--' : '無期限'); add('bd', on ? '再生中' : nextId === c.id ? '次' : '');
     return li;
   }));
   const sum = cues().reduce((s, c) => s + (isFinite(C.total(c)) ? C.total(c) : 0), 0);
-  text($('sum'), cues().length ? `${cues().length}件　合計 ${C.time(sum)}` : '');
+  text($('sum'), cues().length ? `${cues().length}件、合計 ${C.time(sum)}` : '');
   const lost = cues().filter(c => c.type !== 'color' && !urls.has(c.id));
   $('relink').hidden = !lost.length; text($('lost'), `${lost.length}件の素材を読み込めていません。`); $('grant').hidden = !lost.some(c => handles.has(c.id));
   if (!byId(nextId)) nextId = null;
@@ -283,7 +292,7 @@ function inspect(fresh = true) {
   for (const el of inputs) {
     const v = c[el.dataset.k]; if (el === document.activeElement && !fresh) continue;
     if (el.type === 'checkbox') el.checked = v; else if (el.dataset.t === 'time') el.value = v == null ? '' : C.time(v);
-    else { if (el.dataset.k === 'loop' && ![...el.options].some(o => +o.value === v)) el.add(new Option(v + '回', v)); el.value = v; }
+    else { if (el.dataset.k === 'loop' && ![...el.options].some(o => +o.value === v)) el.add(new Option(v + '回', v)); el.value = v; if (el.type === 'range') knob(el); }
   }
   $('volo').textContent = Math.round(c.vol * 100) + '%';
   $('tags').replaceChildren(...TAGS.map((t, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', t || 'transparent'); b.setAttribute('aria-pressed', c.tag === t); b.setAttribute('aria-label', i ? '色' + i : '色なし'); b.textContent = t ? '' : '×'; b.onclick = () => { c.tag = t; changed(); }; return b; }));
@@ -354,7 +363,7 @@ function attach(c, file, handle) {
   files.set(c.id, file); urls.set(c.id, URL.createObjectURL(file)); errs.delete(c.id); waves.delete(c.id); if (handle) handles.set(c.id, handle);
 }
 async function probe(c) { // 長さと縮小画像を調べる
-  const small = (s, w, h) => { const cv = document.createElement('canvas'); cv.width = 144; cv.height = 82; const x = cv.getContext('2d'), [a, b] = C.fit(144, 82, w, h, 'contain'); x.drawImage(s, 72 - a / 2, 41 - b / 2, a, b); return cv.toDataURL('image/jpeg', .7); };
+  const small = (s, w, h) => { const cv = document.createElement('canvas'); cv.width = 368; cv.height = 207; const x = cv.getContext('2d'), [a, b] = C.fit(368, 207, w, h, 'contain'); x.drawImage(s, 184 - a / 2, 103.5 - b / 2, a, b); return cv.toDataURL('image/jpeg', .7); };
   try {
     if (c.type === 'image') { const i = new Image(); i.src = urls.get(c.id); await i.decode(); c.thumb = small(i, i.naturalWidth, i.naturalHeight); return; }
     const v = document.createElement(c.type); v.muted = true; v.preload = 'auto'; v.src = urls.get(c.id);
@@ -461,14 +470,16 @@ $('go').onclick = () => go(byId(nextId)); $('play').onclick = toggle; $('stop').
 for (const b of document.querySelectorAll('[data-tail]')) b.onclick = () => { if (!live) return; const e = C.span(live.cue).b; if (isFinite(e)) seek(e - b.dataset.tail * rate(live)); };
 const unloop = () => { if (live) { live.more = 0; stock(); } }; $('unloop').onclick = unloop;
 const blackout = () => { black = !black; $('black').setAttribute('aria-pressed', black); }; $('black').onclick = blackout;
-$('test').onclick = () => { testing = !testing; $('test').setAttribute('aria-pressed', testing); };
+$('test').onclick = $('testoff').onclick = () => { testing = !testing; $('test').setAttribute('aria-pressed', testing); $('testoff').hidden = !testing; };
+$('menu').onclick = e => { if (e.target.closest('button')) $('menu').hidePopover(); };
 $('help').onclick = () => $('keys').showModal();
 $('seek').oninput = e => { seeking = true; const {a, b} = live ? C.span(live.cue) : {}; if (live) seek(a + (b - a) * e.target.value); }; $('seek').onchange = () => seeking = false;
-$('master').oninput = e => { audio(); master.gain.setTargetAtTime(+e.target.value, ac.currentTime, .01); };
+knob($('master'));
+$('master').oninput = e => { knob(e.target); audio(); master.gain.setTargetAtTime(+e.target.value, ac.currentTime, .01); };
 // マウスで押したボタンにフォーカスを残さない(次の Space がそのボタンを押してしまうため)
 document.addEventListener('click', e => { if (e.detail && e.target.closest('button,input[type=range],input[type=checkbox]')) document.activeElement.blur(); });
 function onkey(e) {
-  if (e.isComposing || $('keys').open) return;
+  if (e.isComposing || $('keys').open || $('menu').matches(':popover-open')) return; // Esc で閉じるだけにし、送出は止めない
   const t = e.target, typing = t.matches?.('input:not([type=range],[type=checkbox]),textarea,select');
   if (typing) { if (e.key === 'Escape') t.blur(); return; }
   if (e.metaKey || e.ctrlKey) return;

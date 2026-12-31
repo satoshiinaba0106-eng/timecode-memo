@@ -5,113 +5,142 @@
 <title>キュープレーヤー</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* 暗い会場で使うので暗い画面だけ。色は TCメモ と同じ無彩色のパネルで、赤は「いま出ている」だけに使う */
-:root{color-scheme:dark;--bg:#1b1b1b;--panel:#232323;--raise:#2f2f2f;--field:#181818;--line:#393939;--ink:#dedede;--dim:#a0a0a0;--tc:#9dbbd8;--go:#48708f;--rec:#a6524c;--warn:#d99a94}
+/* 映像スイッチャーの約束に合わせる:赤 = いま出ている、緑 = 次に出る。ほかに色は使わない(キューの色分けを除く) */
+:root{color-scheme:dark;--bg:#1e1e1e;--side:#252525;--field:#303030;--hover:#3a3a3a;--ink:#ececec;--dim:#a3a3a3;--live:#c8473f;--livetext:#ff8a80;--next:#2f7d4f;--nexttext:#7fd0a0}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.5 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",Meiryo,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 348px;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 14px/1.5 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",Meiryo,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 320px;overflow:hidden}
+body.blank{grid-template-columns:minmax(0,1fr) 0}
 button,input,select,textarea{font:inherit;color:inherit}
-button{min-height:34px;border:1px solid var(--line);border-radius:5px;background:var(--raise);padding:4px 12px;cursor:pointer;white-space:nowrap}
-button:hover{border-color:#555}button:active{filter:brightness(.88)}button:disabled{opacity:.4;cursor:default}
-button[aria-pressed=true]{background:var(--rec);border-color:var(--rec);color:#fff}
-:focus-visible{outline:2px solid var(--tc);outline-offset:1px}
+button{min-height:32px;border:0;border-radius:6px;background:none;padding:4px 10px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--hover)}button:active{filter:brightness(.88)}button:disabled{opacity:.35;cursor:default;background:none}
+button.box{background:var(--field)}button.box:hover{background:var(--hover)}
+button[aria-pressed=true]{background:var(--live);color:#fff}
+:focus-visible{outline:2px solid #fff;outline-offset:1px}
 h2{font-size:14px;font-weight:600;margin:0}
 .dim{color:var(--dim);font-size:12px}
-header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
-header .sp{flex:1}
-#title{background:none;border:1px solid transparent;border-radius:5px;padding:4px 8px;width:240px;font-weight:600}#title:hover,#title:focus{border-color:var(--line);background:var(--field)}
-input:not([type=range],[type=checkbox],[type=color]),select,textarea{background:var(--field);border:1px solid var(--line);border-radius:5px;padding:4px 8px;min-height:34px}
+.pair{display:flex;gap:8px;align-items:center}
+.sp{flex:1}
+input:not([type=range],[type=checkbox],[type=color]),select,textarea{background:var(--field);border:0;border-radius:6px;padding:4px 9px;min-height:32px}
+input:hover:not([type=range]),select:hover,textarea:hover{background:var(--hover)}
 
-/* 送出 */
-#deck{display:grid;grid-template-columns:minmax(260px,38%) minmax(0,1fr);gap:16px;padding:12px;border-bottom:1px solid var(--line);align-items:start}
-#view{display:block;width:100%;background:#000;border:1px solid var(--line);border-radius:4px;max-height:34vh;object-fit:contain}
-#outs{margin-top:6px}
-#now{display:flex;gap:10px;align-items:baseline}#nowname{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#state{color:var(--dim);white-space:nowrap}#state.on{color:var(--warn)}
-#left{font-size:clamp(40px,6.4vw,88px);line-height:1.1;font-weight:300;color:var(--tc);white-space:nowrap}
-#left.soon{color:#ff8a80}
-#seek{width:100%;margin:6px 0 2px;accent-color:var(--tc);display:block}
+/* 音量と再生位置のつまみ */
+input[type=range]{appearance:none;background:none;height:20px;margin:0;cursor:pointer;--p:0%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#bdbdbd var(--p),#454545 0)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#ececec}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#bdbdbd var(--p),#454545 0)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#ececec}
+input[type=range]:disabled{cursor:default}input[type=range]:disabled::-webkit-slider-thumb{visibility:hidden}
+
+header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:12px 20px 0 12px}
+header #title{background:none;width:280px;font-weight:600}header #title:hover,header #title:focus{background:var(--field)}
+#menu{inset:52px 20px auto auto;width:240px;margin:0;border:0;border-radius:10px;background:var(--field);color:var(--ink);padding:6px;box-shadow:0 10px 32px #000a}
+#menu>button{display:block;width:100%;text-align:left;min-height:36px}#menu>button:not([aria-pressed=true]):hover{background:#454545}
+#menu label{display:flex;justify-content:space-between;align-items:center;padding:4px 10px}#menu select{background:#454545}
+
+/* 送出:いま出ている絵、残り時間、次の絵 */
+#deck{grid-column:1;display:grid;grid-template-columns:minmax(220px,34%) minmax(0,1fr) 184px;gap:28px;padding:16px 20px 24px;align-items:start}
+#view{display:block;width:100%;background:#000;border-radius:4px;max-height:36vh;object-fit:contain;box-shadow:0 0 0 1px #3a3a3a}
+.onair #view{box-shadow:0 0 0 3px var(--live)}
+.mix{display:grid;grid-template-columns:auto 1fr 1fr;gap:12px;align-items:center;margin-top:12px}.mix input{width:100%}
+#meter{height:4px;border-radius:2px;background:linear-gradient(90deg,#8d8d8d 80%,var(--live) 90%);position:relative;overflow:hidden}#meter i{position:absolute;inset:0 0 0 auto;width:100%;background:#454545}
+#now{display:flex;gap:10px;align-items:baseline;height:24px}#nowname{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#state{color:var(--dim);white-space:nowrap}#state.on{color:var(--livetext)}
+#left{font-size:clamp(44px,6.6vw,100px);line-height:1.15;font-weight:300;letter-spacing:-.02em;margin-left:-.04em;white-space:nowrap}
+#left.soon{color:var(--livetext)}#left.idle{color:#5c5c5c}
+#seek{width:100%;display:block;margin-top:4px}
 .ends{display:flex;justify-content:space-between}
-.keys{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
-#go{background:var(--go);border-color:var(--go);color:#fff;font-weight:600;font-size:18px;min-height:52px;min-width:120px}
-#play,#stop{min-height:52px;min-width:104px;font-size:15px}
-.mix{display:flex;gap:8px;align-items:center;margin-top:10px}.mix input{width:140px;accent-color:var(--tc)}
-#meter{flex:1;max-width:220px;height:8px;border-radius:2px;background:linear-gradient(90deg,#5f8a63 70%,#b89b4a 70% 90%,var(--rec) 90%);position:relative;overflow:hidden}#meter i{position:absolute;inset:0 0 0 auto;width:100%;background:var(--field)}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;align-items:center}
+.keys .box{min-height:40px;min-width:112px}
+.keys.sub{margin:6px 0 0 -10px;gap:0}.keys.sub button{color:var(--dim)}.keys.sub button:hover,.keys.sub button[aria-pressed=true]{color:#fff}
+#nextbox{display:flex;flex-direction:column;gap:8px}
+#nextpic{aspect-ratio:16/9;border-radius:4px;background:#000 center/contain no-repeat;box-shadow:0 0 0 1px #3a3a3a;display:grid;place-items:center;color:var(--dim)}
+.armed #nextpic{box-shadow:0 0 0 3px var(--next)}
+#nextname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:21px}#nextname b{color:var(--nexttext);font-weight:400;margin-right:8px}
+#go{background:var(--next);color:#fff;font-weight:600;font-size:20px;letter-spacing:.04em;min-height:60px}#go:hover:enabled{background:#378d5a}#go:disabled{background:var(--field)}
 
 /* キュー一覧 */
-#listbox{display:flex;flex-direction:column;overflow:hidden}
-.bar{display:flex;gap:8px;align-items:center;padding:8px 12px}.bar .sp{flex:1}
-#list{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 12px 60px}
-#list li{display:grid;grid-template-columns:5px 34px 72px minmax(0,1fr) auto 76px 62px;gap:10px;align-items:center;padding:5px 8px 5px 0;border:1px solid transparent;border-bottom-color:var(--line);cursor:default;user-select:none;-webkit-user-select:none;position:relative}
+#listbox{grid-column:1;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;gap:4px;align-items:center;padding:0 12px 6px 20px}.bar h2{margin-right:8px}
+#list{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 12px 40px}
+#list li{display:grid;grid-template-columns:22px 64px minmax(0,1fr) auto 76px 48px;gap:14px;align-items:center;padding:6px 12px 6px 8px;border-radius:6px;cursor:default;user-select:none;-webkit-user-select:none;position:relative;overflow:hidden}
 #list li>*{position:relative}
-#list li:hover{background:var(--panel)}#list li.sel{background:var(--raise);border-color:#555}
-#list li.live{background:#3a2422}#list li .fill{position:absolute;inset:0 auto 0 0;background:#a6524c55;width:0;pointer-events:none}
-#list li.over{box-shadow:0 -2px var(--tc)}
-.strip{align-self:stretch;border-radius:2px;background:var(--c,transparent)}
-.no{text-align:right;color:var(--dim)}
-.th{width:72px;height:41px;border-radius:3px;background:#000 center/contain no-repeat;display:grid;place-items:center;color:var(--dim);font-size:11px}
-.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub.bad{color:var(--warn)}
-.ln{text-align:right}.bd{text-align:center;font-size:12px;border-radius:4px}.live .bd{background:var(--rec);color:#fff}.nx .bd{border:1px solid var(--tc);color:var(--tc)}
-#empty{margin:12px;padding:36px 20px;border:1px dashed #555;border-radius:8px;text-align:center}
-#empty p{margin:0 0 14px}
-body.drag #listbox{outline:2px dashed var(--tc);outline-offset:-4px}
-#relink{margin:0 12px 8px;padding:8px 12px;background:#3b3324;border-radius:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#list li:hover{background:var(--side)}#list li.sel{background:var(--field)}
+#list li .fill{position:absolute;inset:0 auto 0 0;background:#c8473f47;width:0;pointer-events:none}
+#list li.live{background:#c8473f24}#list li.live.sel{background:#c8473f3d}
+#list li.over{box-shadow:0 -2px #fff}#list:has(.over) li{overflow:visible}
+.no{text-align:right;color:var(--dim)}.live .no,.live .bd{color:var(--livetext)}.nx .no,.nx .bd{color:var(--nexttext)}
+.th{width:64px;height:36px;border-radius:3px;background:#000 center/contain no-repeat;display:grid;place-items:center;color:var(--dim);font-size:11px}
+.nm,.sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:1px}
+.sub.bad{color:var(--livetext)}
+.ln{text-align:right}.bd{text-align:right;font-size:12px}
+#empty{flex:1;margin:0 20px 20px;border-radius:10px;background:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
+#empty p{margin:0;font-size:16px}
+body.drag #listbox{box-shadow:inset 0 0 0 2px #fff;border-radius:10px}
+#relink{margin:0 20px 10px;padding:6px 6px 6px 14px;background:var(--field);border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}#lost{flex:1}
 
 /* 設定 */
-#insp{grid-column:2;grid-row:2/4;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:12px 14px 24px}
-fieldset{border:0;border-top:1px solid var(--line);margin:14px 0 0;padding:10px 0 0}legend{float:left;width:100%;font-size:13px;font-weight:600;margin-bottom:6px}legend~*{clear:both}
-.f{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center;margin-top:6px;font-size:13px}.f>span:first-child{color:var(--dim)}
-.f input:not([type=checkbox],[type=range]),.f select,.f textarea{width:100%}.f input[type=color]{height:34px;padding:2px;background:var(--field);border:1px solid var(--line);border-radius:5px}
-.f input[type=range]{width:100%;accent-color:var(--tc)}
-.pair{display:flex;gap:8px;align-items:center}
-.tags{display:flex;gap:6px}.tags button{min-height:26px;width:26px;padding:0;background:var(--c)}.tags button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px;background:var(--c);border-color:var(--line)}
+#insp{grid-column:2;grid-row:2/4;background:var(--side);overflow-y:auto;padding:16px 16px 28px;margin-top:16px;border-radius:10px 0 0 0}
+.blank #insp{display:none}
+fieldset,#form details{border:0;margin:22px 0 0;padding:0}legend,summary{font-size:13px;font-weight:600;padding:0;margin-bottom:8px}legend{float:left;width:100%}legend~*{clear:both}summary{cursor:pointer}
+#form>div[hidden]+fieldset{margin-top:0}
+.f{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:center;margin-top:4px;font-size:13px}.f>span:first-child{color:var(--dim)}
+.f input:not([type=checkbox],[type=range]),.f select,.f textarea{width:100%;display:block}.f textarea{resize:vertical}.f input[type=color]{height:32px;padding:3px;background:var(--field);border:0;border-radius:6px}
+.f input[type=range]{width:100%}input[type=checkbox]{accent-color:#bdbdbd}
+.u{position:relative}.u::after{content:attr(data-u);position:absolute;right:10px;top:6px;color:var(--dim);pointer-events:none}.u input{padding-right:30px!important;appearance:textfield}.u input::-webkit-inner-spin-button{display:none}
+.tags{display:flex;gap:10px;height:32px;align-items:center}.tags button{min-height:0;width:18px;height:18px;padding:0;border-radius:50%;background:var(--c);line-height:16px;color:var(--dim)}.tags button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px;background:var(--c)}
 #peek{width:100%;max-height:180px;background:#000;border-radius:4px;display:block}
-#trim{position:relative;height:64px;background:var(--field);border:1px solid var(--line);border-radius:4px;margin-top:8px;touch-action:none;cursor:crosshair;overflow:hidden}
+#trim{position:relative;height:56px;background:var(--bg);border-radius:4px;margin-top:8px;touch-action:none;cursor:crosshair;overflow:hidden}
 #wave{width:100%;height:100%;display:block}
-#trim .out{position:absolute;top:0;bottom:0;background:#000a;pointer-events:none}#trim .h{position:absolute;top:0;bottom:0;width:12px;margin-left:-6px;cursor:ew-resize}#trim .h::after{content:"";position:absolute;inset:0 5px;background:var(--tc)}
-#trim .at{position:absolute;top:0;bottom:0;width:1px;background:#fff;pointer-events:none}#trim .run{background:#ff8a80}
-#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#3d3d3d;border:1px solid #555;border-radius:6px;padding:8px 14px;display:flex;gap:12px;align-items:center;max-width:90vw;box-shadow:0 4px 18px #0008}
-kbd{font:inherit;border:1px solid var(--line);border-radius:3px;padding:0 5px;background:var(--raise)}
-dialog{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:18px 22px}dialog::backdrop{background:#0009}dialog dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:14px 0}dialog dd{margin:0}
-@media (max-width:900px){body{display:block;overflow:auto;height:auto}#insp{border-left:0;border-top:1px solid var(--line)}#list{max-height:60vh}header{flex-wrap:wrap}#deck{grid-template-columns:minmax(0,1fr)}#list li{grid-template-columns:5px 24px 60px minmax(0,1fr) 62px 50px}.after{display:none}.th{width:60px;height:34px}}
+#trim .out{position:absolute;top:0;bottom:0;background:#1e1e1ec0;pointer-events:none}#trim .h{position:absolute;top:0;bottom:0;width:12px;margin-left:-6px;cursor:ew-resize}#trim .h::after{content:"";position:absolute;inset:0 4px;border-radius:2px;background:#ececec}
+#trim .at{position:absolute;top:0;bottom:0;width:1px;background:#bdbdbd;pointer-events:none}#trim .run{background:var(--livetext);width:2px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#454545;border-radius:8px;padding:8px 10px 8px 16px;display:flex;gap:12px;align-items:center;max-width:90vw;min-height:48px;box-shadow:0 8px 28px #000a}
+kbd{font:inherit;border-radius:4px;padding:2px 7px;background:var(--field)}
+dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);padding:22px 26px;box-shadow:0 16px 48px #000c}dialog::backdrop{background:#000a}dialog dl{display:grid;grid-template-columns:auto 1fr;gap:10px 20px;margin:18px 0}dialog dd{margin:0}
+@media (max-width:1180px){#deck{grid-template-columns:minmax(200px,32%) minmax(0,1fr) 150px;gap:20px}.keys .box{min-width:88px}#left{font-size:52px}}
+@media (max-width:900px){body{display:block;overflow:auto;height:auto}#insp{border-radius:0}#list{max-height:60vh}#empty{min-height:240px}header{flex-wrap:wrap}#deck{grid-template-columns:minmax(0,1fr) 150px}#deck>:nth-child(2){grid-column:1/-1;grid-row:2}#list li{grid-template-columns:20px 64px minmax(0,1fr) 62px 44px;gap:10px}.after{display:none}}
 </style>
 </head>
-<body>
+<body class="blank">
 <header>
-  <input id="title" aria-label="プロジェクト名" placeholder="プロジェクト名">
-  <button id="open">開く</button><button id="save">保存</button>
+  <input id="title" aria-label="プロジェクト名" placeholder="名前のないプロジェクト">
   <span class="sp"></span>
-  <label class="pair"><span class="dim">出力サイズ</span><select id="size"></select></label>
-  <button id="test" aria-pressed="false">テスト表示</button>
-  <button id="addtimer">残り時間の画面</button>
-  <button id="addout">出力画面を開く</button>
-  <button id="help" aria-label="キー操作">？</button>
+  <button id="testoff" aria-pressed="true" hidden>テスト表示を終わる</button>
+  <button id="addout" class="box">出力画面を開く</button>
+  <button id="more" popovertarget="menu">メニュー</button>
 </header>
+<div id="menu" popover>
+  <button id="open">プロジェクトを開く</button><button id="save">プロジェクトを保存</button>
+  <button id="addtimer">残り時間の画面を開く</button><button id="test" aria-pressed="false">テスト表示</button>
+  <label>出力サイズ<select id="size"></select></label>
+  <button id="help">キー操作</button>
+</div>
 <section id="deck" aria-label="送出">
-  <div><canvas id="view" width="960" height="540" role="img" aria-label="出力のプレビュー"></canvas><div id="outs" class="dim"></div></div>
+  <div><canvas id="view" width="960" height="540" role="img" aria-label="出力のプレビュー"></canvas>
+    <div class="mix"><label for="master" class="dim">音量</label><input id="master" type="range" min="0" max="1" step="0.01" value="1"><div id="meter" role="img" aria-label="音量メーター"><i></i></div></div></div>
   <div>
     <div id="now"><span id="state">停止中</span><span id="nowname"></span></div>
-    <div id="left">--:--.-</div>
+    <div id="left">00:00.0</div>
     <input id="seek" type="range" min="0" max="1" step="0.0001" value="0" disabled aria-label="再生位置">
-    <div class="ends dim"><span id="past">00:00.0</span><span id="nextname"></span><span id="all">00:00.0</span></div>
-    <div class="keys"><button id="go">GO</button><button id="play">再生</button><button id="stop">フェード停止</button>
-      <button id="rew">頭へ</button><button data-tail="30">残り30秒</button><button data-tail="10">残り10秒</button><button id="unloop" disabled>ループを抜ける</button><button id="black" aria-pressed="false">暗転</button></div>
-    <div class="mix"><label class="pair"><span class="dim">全体の音量</span><input id="master" type="range" min="0" max="1" step="0.01" value="1"></label><div id="meter" role="img" aria-label="音量メーター"><i></i></div></div>
+    <div class="ends dim"><span id="past">00:00.0</span><span id="all">00:00.0</span></div>
+    <div class="keys"><button id="play" class="box">再生</button><button id="stop" class="box">フェード停止</button><button id="unloop" class="box" hidden>ループを抜ける</button></div>
+    <div class="keys sub"><button id="rew">頭へ</button><button data-tail="30">残り30秒へ</button><button data-tail="10">残り10秒へ</button><button id="black" aria-pressed="false">暗転</button></div>
   </div>
+  <div id="nextbox"><div id="nextpic"></div><div id="nextname"></div><button id="go">GO</button></div>
 </section>
 <section id="listbox" aria-label="キュー一覧">
-  <div class="bar"><h2>キュー</h2><span id="sum" class="dim"></span><span class="sp"></span><button id="addcolor">単色を追加</button><button id="addfile">ファイルを追加</button></div>
+  <div class="bar" id="listbar"><h2>キュー</h2><span id="sum" class="dim"></span><span class="sp"></span><button id="addcolor">単色を追加</button><button id="addfile">ファイルを追加</button></div>
   <div id="relink" hidden><span id="lost"></span><button id="grant">読み込みを許可</button><button id="find">ファイルを選び直す</button></div>
-  <div id="empty"><p>動画・静止画・音声のファイルを、ここにドラッグしてください。</p><button id="first">ファイルを選ぶ</button></div>
+  <div id="empty"><p>動画・静止画・音声を、ここにドラッグ</p><button id="first" class="box">ファイルを選ぶ</button></div>
   <ol id="list"></ol>
 </section>
 <aside id="insp" aria-label="キューの設定"><p class="dim" id="none">キューを選ぶと、ここで設定できます。</p>
   <form id="form" hidden>
     <div data-for="video"><video id="peek" muted playsinline preload="auto"></video></div>
     <div data-for="video audio"><div id="trim"><canvas id="wave" width="640" height="128"></canvas><div class="out" id="cutA"></div><div class="out" id="cutB"></div><div class="at" id="at"></div><div class="at run" id="run"></div><div class="h" id="hA"></div><div class="h" id="hB"></div></div>
-      <div class="pair" style="margin-top:6px"><span id="attime" class="dim" style="flex:1"></span><button type="button" id="setA">ここを始点に</button><button type="button" id="setB">ここを終点に</button></div></div>
+      <div class="pair" style="margin-top:8px"><span id="attime" class="dim" style="flex:1"></span><button type="button" id="setA" class="box">始点にする</button><button type="button" id="setB" class="box">終点にする</button></div></div>
     <fieldset><legend>キュー</legend>
       <label class="f"><span>名前</span><input data-k="name"></label>
       <div class="f"><span>色</span><div class="tags" id="tags"></div></div>
@@ -121,24 +150,24 @@ dialog{border:1px solid var(--line);border-radius:8px;background:var(--panel);co
       <label class="f" data-for="video audio"><span>始点</span><input data-k="in" data-t="time"></label>
       <label class="f" data-for="video audio"><span>終点</span><input data-k="out" data-t="time" placeholder="最後まで"></label>
       <label class="f" data-for="image color"><span>表示する長さ</span><input data-k="len" data-t="time" title="0 にすると、次の操作まで出し続けます"></label>
-      <label class="f" data-for="video audio"><span>速度(倍)</span><input data-k="speed" type="number" min="0.25" max="4" step="0.05"></label>
+      <label class="f" data-for="video audio"><span>速度</span><span class="u" data-u="倍"><input data-k="speed" type="number" min="0.25" max="4" step="0.05"></span></label>
       <label class="f"><span>繰り返し</span><select data-k="loop" data-t="num"><option value="1">しない</option><option value="2">2回</option><option value="3">3回</option><option value="5">5回</option><option value="10">10回</option><option value="0">ずっと</option></select></label></fieldset>
     <fieldset><legend>始まりと終わり</legend>
       <label class="f"><span>始まったら</span><select data-k="start"><option value="play">すぐ再生</option><option value="pause">先頭で一時停止</option></select></label>
       <label class="f"><span>終わったら</span><select data-k="end"><option value="stop">黒にして停止</option><option value="hold">最後の絵で止める</option><option value="next">次のキューへ進む</option><option value="goto">指定のキューへ飛ぶ</option></select></label>
       <label class="f" id="gotobox"><span>飛び先</span><select data-k="goto"></select></label>
-      <label class="f"><span>前と重ねる(秒)</span><input data-k="xfade" type="number" min="0" max="60" step="0.1"></label>
-      <label class="f"><span>フェードイン(秒)</span><input data-k="fadeIn" type="number" min="0" max="60" step="0.1"></label>
-      <label class="f"><span>フェードアウト(秒)</span><input data-k="fadeOut" type="number" min="0" max="60" step="0.1"></label></fieldset>
+      <label class="f"><span>クロスフェード</span><span class="u" data-u="秒"><input data-k="xfade" type="number" min="0" max="60" step="0.1"></span></label>
+      <label class="f"><span>フェードイン</span><span class="u" data-u="秒"><input data-k="fadeIn" type="number" min="0" max="60" step="0.1"></span></label>
+      <label class="f"><span>フェードアウト</span><span class="u" data-u="秒"><input data-k="fadeOut" type="number" min="0" max="60" step="0.1"></span></label></fieldset>
     <fieldset data-for="video audio"><legend>音</legend>
       <label class="f"><span>音量 <output id="volo"></output></span><input data-k="vol" type="range" min="0" max="2" step="0.01"></label></fieldset>
-    <fieldset data-for="video image"><legend>画の配置</legend>
+    <details data-for="video image"><summary>画の配置</summary>
       <label class="f"><span>収め方</span><select data-k="fit"><option value="contain">全体を入れる</option><option value="cover">画面を埋める</option><option value="fill">引き伸ばす</option><option value="none">元の大きさ</option></select></label>
-      <label class="f"><span>拡大(倍)</span><input data-k="scale" type="number" min="0.05" max="10" step="0.05"></label>
-      <div class="f"><span>位置 横・縦(%)</span><div class="pair"><input data-k="x" type="number" min="-200" max="200" step="1" aria-label="横の位置"><input data-k="y" type="number" min="-200" max="200" step="1" aria-label="縦の位置"></div></div>
-      <label class="f"><span>回転(度)</span><input data-k="rot" type="number" min="-360" max="360" step="1"></label>
-      <div class="f"><span>反転</span><div class="pair"><label><input type="checkbox" data-k="flipX"> 左右</label><label><input type="checkbox" data-k="flipY"> 上下</label></div></div></fieldset>
-    <div class="keys" style="margin-top:18px"><button type="button" id="dup">複製</button><button type="button" id="del">削除</button></div>
+      <label class="f"><span>拡大</span><span class="u" data-u="倍"><input data-k="scale" type="number" min="0.05" max="10" step="0.05"></span></label>
+      <div class="f"><span>位置 横・縦</span><div class="pair"><span class="u" data-u="%"><input data-k="x" type="number" min="-200" max="200" step="1" aria-label="横の位置"></span><span class="u" data-u="%"><input data-k="y" type="number" min="-200" max="200" step="1" aria-label="縦の位置"></span></div></div>
+      <label class="f"><span>回転</span><span class="u" data-u="度"><input data-k="rot" type="number" min="-360" max="360" step="1"></span></label>
+      <div class="f"><span>反転</span><div class="pair"><label><input type="checkbox" data-k="flipX"> 左右</label><label><input type="checkbox" data-k="flipY"> 上下</label></div></div></details>
+    <div class="keys sub" style="margin-top:22px"><button type="button" id="dup">複製</button><button type="button" id="del">削除</button></div>
   </form>
 </aside>
 <div id="toast" role="status" hidden><span></span><button hidden>取り消す</button></div>
