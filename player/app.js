@@ -1,0 +1,491 @@
+'use strict';
+const $ = id => document.getElementById(id), C = Core, now = () => performance.now() / 1000;
+const TAGS = ['', '#8f5a56', '#8f7a48', '#5f8a63', '#4f8288', '#5f6fa0', '#8a6394'];
+let proj = C.clean({kind: 'cue-player', cues: []});
+const files = new Map(), handles = new Map(), urls = new Map(), errs = new Map(); // キューID -> 素材。プロジェクトの外に持つ
+let sel = null, nextId = null;
+const cues = () => proj.cues, byId = id => cues().find(c => c.id === id);
+const uid = () => 'c' + Math.random().toString(36).slice(2, 10);
+
+let toastT;
+function toast(msg, undo) {
+  const t = $('toast'), b = t.lastElementChild;
+  t.firstElementChild.textContent = msg; t.hidden = false; b.hidden = !undo;
+  b.onclick = () => { t.hidden = true; undo(); };
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, undo ? 8000 : 5000);
+}
+
+// ---- 音 ----
+let ac, master, meter, meterBuf;
+function audio() {
+  if (!ac) {
+    ac = new AudioContext(); master = ac.createGain(); meter = ac.createAnalyser(); meter.fftSize = 1024; meterBuf = new Float32Array(1024);
+    master.gain.value = +$('master').value; master.connect(meter); meter.connect(ac.destination);
+  }
+  if (ac.state === 'suspended') ac.resume();
+}
+
+// ---- 素材の準備。始点で待たせておき、押した瞬間に出す ----
+const ready = new Map();
+function prepare(c) {
+  let m = ready.get(c.id);
+  if (m) return m;
+  m = {cue: c, el: null, ok: false};
+  const url = urls.get(c.id);
+  if (c.type === 'color') { m.ok = true; m.wait = Promise.resolve(); }
+  else if (!url) m.wait = Promise.reject(Error('ファイルが見つかりません'));
+  else if (c.type === 'image') { m.el = new Image(); m.el.src = url; m.wait = m.el.decode().then(() => { m.ok = true; }, () => { throw Error('この画像は表示できません'); }); }
+  else {
+    const el = m.el = document.createElement(c.type === 'video' ? 'video' : 'audio'); // どちらも画面には付けない
+    el.preload = 'auto'; el.playsInline = true;
+    m.wait = new Promise((res, rej) => {
+      const done = () => { if (el.readyState >= 2 && !el.seeking) { m.ok = true; res(); } };
+      el.onerror = () => rej(Error('このファイルの形式は再生できません'));
+      el.onloadedmetadata = () => { if (C.span(c).a > 0) el.currentTime = C.span(c).a; };
+      el.onloadeddata = el.onseeked = el.oncanplay = done;
+    });
+    el.src = url; el.load();
+  }
+  m.wait.catch(() => { if (ready.get(c.id) === m) ready.delete(c.id); });
+  ready.set(c.id, m);
+  return m;
+}
+function dispose(m) {
+  if (m.src) { m.src.disconnect(); m.gain.disconnect(); }
+  if (m.el?.pause) { m.el.onerror = null; m.el.pause(); m.el.removeAttribute('src'); m.el.load(); }
+}
+function forget(id) { const m = ready.get(id); if (m) { ready.delete(id); dispose(m); } }
+// 次に使うものだけを待たせる
+function stock() {
+  const want = new Set([nextId]);
+  if (live) { const f = C.follow(cues(), live.cue); if (f) want.add(f.id); if (live.more > 0 && C.isMedia(live.cue)) want.add(live.cue.id); }
+  for (const id of ready.keys()) if (!want.has(id) && id !== pending) forget(id);
+  for (const id of want) { const c = byId(id); if (c && (c.type === 'color' || urls.has(id))) prepare(c); }
+}
+
+// ---- 送出 ----
+let live = null, leaving = [], pending = null, token = 0, black = false, testing = false;
+const pos = l => C.isMedia(l.cue) ? l.m.el.currentTime : l.t;
+const rate = l => C.isMedia(l.cue) ? l.cue.speed : 1;
+function wire(m) { // 音を出す直前に配線する
+  if (!m.el?.play || m.src) return;
+  m.src = ac.createMediaElementSource(m.el); m.gain = ac.createGain(); m.gain.gain.value = 0; m.src.connect(m.gain); m.gain.connect(master);
+}
+function run(l) { if (!C.isMedia(l.cue)) return; l.m.el.playbackRate = l.cue.speed; l.m.el.play().catch(() => { if (l === live && l.on) { l.on = false; toast('再生を始められませんでした'); } }); }
+
+async function go(c) {
+  if (!c) return;
+  audio(); wake();
+  const my = ++token, m = prepare(c);
+  pending = c.id;
+  if (!m.ok) try { await m.wait; } catch (e) { // 失敗しても、いま出ているものは止めない
+    if (my === token) { pending = null; toast(`「${c.name}」${e.message}`); }
+    errs.set(c.id, e.message); renderList(); return false;
+  }
+  if (my !== token) return false;
+  pending = null; ready.delete(c.id); wire(m);
+  const l = {cue: c, m, on: c.start === 'play', t: 0, past: 0, more: c.loop ? c.loop - 1 : Infinity, lv: 0, skipIn: false};
+  const x = live && c.xfade;
+  if (x) { l.x = {at: now(), d: x}; l.skipIn = true; leave(live, x); }
+  else { live && dispose(live.m); clearLeaving(); }
+  live = l; if (l.on) run(l);
+  const i = cues().indexOf(c), f = C.follow(cues(), c) || cues()[i + 1];
+  if (f) nextId = f.id;
+  stock(); step(); renderList(); return true;
+}
+function leave(l, d) { l.out = {at: now(), d, from: l.lv}; leaving.push(l); }
+function clearLeaving() { leaving.forEach(l => dispose(l.m)); leaving = []; }
+function stop(d) {
+  token++; pending = null;
+  if (live) { if (d) leave(live, d); else dispose(live.m); live = null; } 
+  if (!d) clearLeaving();
+  stock(); renderList();
+}
+function panic() { live ? stop(1) : stop(0); }
+function toggle() {
+  if (!live || live.held) return go(byId(nextId));
+  audio(); live.on = !live.on;
+  live.on ? run(live) : live.m.el?.pause?.();
+}
+function seek(t) {
+  if (!live) return;
+  const l = live, {a, b} = C.span(l.cue); t = Math.max(a, Math.min(b, t));
+  if (l.held) { l.held = false; l.on = false; }
+  l.asked = false;
+  if (C.isMedia(l.cue)) {
+    const v = l.m.el;
+    if (v.videoWidth && v.readyState >= 2 && !v.seeking) { // 移動中に黒くならないよう、いまの絵を残す
+      const k = l.m.keep ||= document.createElement('canvas'); k.width = v.videoWidth; k.height = v.videoHeight; k.getContext('2d').drawImage(v, 0, 0);
+    }
+    v.currentTime = t; if (l.on && v.paused) run(l);
+  } else l.t = t;
+  l.past = Math.max(l.past, l.cue.fadeIn);
+}
+function again(l) { // 繰り返し:待たせておいた2つ目に差し替え、つなぎ目を空けない
+  if (isFinite(l.more)) l.more--;
+  if (!C.isMedia(l.cue)) { l.t = 0; return; }
+  const m = ready.get(l.cue.id);
+  if (m?.ok) { ready.delete(l.cue.id); wire(m); m.gain.gain.value = l.m.gain.gain.value; const old = l.m; l.m = m; run(l); dispose(old); stock(); }
+  else { l.m.el.currentTime = C.span(l.cue).a; run(l); }
+}
+
+let last = now();
+function step() {
+  const t = now(), dt = t - last; last = t;
+  for (const l of [...leaving]) {
+    const p = (t - l.out.at) / l.out.d;
+    if (p >= 1) { leaving.splice(leaving.indexOf(l), 1); dispose(l.m); continue; }
+    if (C.isMedia(l.cue) && l.on && pos(l) >= C.span(l.cue).b) l.m.el.pause();
+    l.lv = l.out.from * (1 - p); gain(l);
+  }
+  const l = live; if (!l) return;
+  if (l.on && !l.held) { l.past += dt; if (!C.isMedia(l.cue)) l.t += dt; }
+  const {b} = C.span(l.cue), left = (b - pos(l)) / rate(l), f = l.more ? null : C.follow(cues(), l.cue);
+  if (C.isMedia(l.cue) && l.m.el.playbackRate !== l.cue.speed) l.m.el.playbackRate = l.cue.speed;
+  if (l.on && !l.held && !(l.m.el?.seeking)) {
+    const over = left <= .003 || l.m.el?.ended;
+    if (over && l.more > 0) { again(l); return; }
+    if (f && !l.asked && (over || left <= Math.min(f.xfade, C.pass(l.cue) / 2))) {
+      l.asked = true; go(f).then(ok => { if (!ok && live === l && pending === null) l.held = true; });
+      if (live !== l) return;
+    } else if (over && !f) { if (l.cue.end === 'stop' || l.cue.end === 'next') return stop(0); l.held = true; }
+    if (over && !l.more) l.m.el?.pause?.();
+  }
+  const xp = l.x ? Math.min(1, (t - l.x.at) / l.x.d) : 1;
+  l.lv = xp * C.level(l.cue, l.past, l.more ? Infinity : Math.max(0, (b - pos(l)) / rate(l)), l.skipIn);
+  gain(l);
+}
+function gain(l) { if (l.m.gain) l.m.gain.gain.setTargetAtTime((l.x || l.out ? Math.sqrt(l.lv) : l.lv) * l.cue.vol, ac.currentTime, .008); }
+// 画面が隠れても間引かれないよう、進行は Worker の時計で回す
+const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),8)'])));
+ticker.onmessage = step;
+
+// ---- 描画。1枚の stage に描き、プレビューと各出力へ写す ----
+const stage = document.createElement('canvas'), g = stage.getContext('2d', {alpha: false});
+let drawn = 0;
+function drawLayer(l) {
+  const c = l.cue, W = stage.width, H = stage.height;
+  if (c.type === 'audio' || l.lv <= 0) return;
+  g.globalAlpha = l.lv; g.globalCompositeOperation = 'lighter'; // 足し算で重ねると、2枚の途中が暗くならない
+  if (c.type === 'color') { g.fillStyle = c.color; g.fillRect(0, 0, W, H); return; }
+  let s = l.m.el, w = s.videoWidth || s.naturalWidth, h = s.videoHeight || s.naturalHeight;
+  if (c.type === 'video' && (s.seeking || s.readyState < 2)) { if (!l.m.keep) return; s = l.m.keep; }
+  if (!w) return;
+  const [dw, dh] = C.fit(W, H, w, h, c.fit);
+  g.translate(W / 2 + W * c.x / 100, H / 2 + H * c.y / 100); g.rotate(c.rot * Math.PI / 180); g.scale(c.scale * (c.flipX ? -1 : 1), c.scale * (c.flipY ? -1 : 1));
+  g.drawImage(s, -dw / 2, -dh / 2, dw, dh); g.setTransform(1, 0, 0, 1, 0, 0);
+}
+function pattern() {
+  const W = stage.width, H = stage.height, k = ['#bfbfbf', '#bfbf00', '#00bfbf', '#00bf00', '#bf00bf', '#bf0000', '#0000bf'];
+  k.forEach((c, i) => { g.fillStyle = c; g.fillRect(Math.floor(W * i / 7), 0, Math.ceil(W / 7), H * .75); });
+  for (let i = 0; i < 11; i++) { g.fillStyle = `rgb(${Array(3).fill(Math.round(i * 25.5))})`; g.fillRect(Math.floor(W * i / 11), H * .75, Math.ceil(W / 11), H * .25); }
+  g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeRect(2, 2, W - 4, H - 4); g.beginPath(); g.arc(W / 2, H / 2, Math.min(W, H) * .45, 0, 7); g.stroke();
+  g.fillStyle = '#000'; g.fillRect(W * .35, H * .44, W * .3, H * .12); g.fillStyle = '#fff'; g.font = `${H * .06}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${W} × ${H}`, W / 2, H / 2);
+}
+function draw() {
+  drawn = performance.now();
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, stage.width, stage.height);
+  if (testing) return pattern();
+  if (black) return;
+  leaving.forEach(drawLayer); if (live) drawLayer(live);
+}
+
+const outs = new Set(), timers = new Set();
+async function popup(set, title, body) {
+  let where = 'width=960,height=540';
+  try { // 2枚目の画面があれば、そこに開く
+    const d = await window.getScreenDetails?.(), s = d?.screens.find(s => s !== d.currentScreen);
+    if (s) where = `left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`;
+  } catch { /* 許可されなければ手で動かす */ }
+  const w = window.open('', '_blank', 'popup,' + where);
+  if (!w) return toast('画面を開けませんでした。ポップアップを許可して、もう一度押してください'), null;
+  w.document.write(`<!DOCTYPE html><html lang="ja"><title>${title}</title><style>html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font-family:"Hiragino Sans","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}#hint{position:fixed;inset:auto 0 24px;text-align:center;font-size:16px;text-shadow:0 0 4px #000}:fullscreen{cursor:none}:fullscreen #hint{display:none}</style>${body}<div id="hint">投影する画面へ動かしてから、クリックすると全画面になります</div>`);
+  w.document.close();
+  w.onclick = () => w.document.fullscreenElement || w.document.documentElement.requestFullscreen();
+  w.onkeydown = e => { if (!(e.key === 'Escape' && w.document.fullscreenElement)) onkey(e); };
+  w.onpagehide = () => { set.delete(w); showOuts(); };
+  set.add(w); showOuts(); wake();
+  return w;
+}
+function showOuts() { $('outs').textContent = outs.size ? `出力画面 ${outs.size}枚` : '出力画面は開いていません'; }
+$('addout').onclick = async () => {
+  const w = await popup(outs, '出力', '<style>canvas{width:100%;height:100%;object-fit:contain;display:block}</style><canvas></canvas>'); if (!w) return;
+  const cv = w.document.querySelector('canvas'), x = cv.getContext('2d', {alpha: false});
+  (function loop() { // 出力先の画面の更新に合わせて描く
+    if (w.closed || !outs.has(w)) return;
+    if (performance.now() - drawn > 4) draw();
+    if (cv.width !== stage.width || cv.height !== stage.height) { cv.width = stage.width; cv.height = stage.height; }
+    x.drawImage(stage, 0, 0); w.requestAnimationFrame(loop);
+  })();
+};
+$('addtimer').onclick = () => popup(timers, '残り時間', '<style>body{display:flex;flex-direction:column;justify-content:center;text-align:center;gap:3vh}#n,#x{font-size:5vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3vw}#x{color:#aaa;font-size:3.5vw}#l{font-size:19vw;line-height:1}</style><div id="n"></div><div id="l"></div><div id="x"></div>');
+
+let lock; async function wake() { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } catch { /* 使えない環境 */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (live || outs.size)) wake(); });
+
+// ---- 画面の更新 ----
+const vx = $('view').getContext('2d', {alpha: false});
+const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+let seeking = false;
+function paint() {
+  requestAnimationFrame(paint);
+  if (performance.now() - drawn > (outs.size ? 40 : 4)) draw();
+  const v = $('view'), vh = Math.round(960 * stage.height / stage.width); if (v.height !== vh) v.height = vh;
+  vx.drawImage(stage, 0, 0, v.width, v.height);
+  const l = live, {a, b} = l ? C.span(l.cue) : {a: 0, b: 0}, p = l ? pos(l) : 0, left = l ? Math.max(0, (b - p) / rate(l)) : 0;
+  const st = pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
+  text($('state'), st); $('state').className = l?.on && !l.held ? 'on' : '';
+  text($('nowname'), l ? l.cue.name : ''); const rem = !l ? '--:--.-' : C.time(left); text($('left'), rem);
+  const soon = !!l && l.on && !l.more && left <= 10; $('left').className = soon ? 'soon' : '';
+  text($('past'), C.time((p - a) / (l ? rate(l) : 1))); text($('all'), l ? C.time((b - a) / rate(l)) : C.time(0));
+  const n = byId(nextId); text($('nextname'), n ? '次: ' + n.name : '');
+  $('seek').disabled = !l || !isFinite(b); if (!seeking) $('seek').value = l && isFinite(b) ? (p - a) / (b - a || 1) : 0;
+  text($('play'), l?.on && !l.held ? '一時停止' : '再生'); $('unloop').disabled = !l?.more; $('go').disabled = !n;
+  const row = l && $('list').querySelector('.live .fill'); if (row) row.style.width = isFinite(b) ? (p - a) / (b - a || 1) * 100 + '%' : 0;
+  const same = l && sel === l.cue.id && C.isMedia(l.cue); $('run').hidden = !same; if (same) $('run').style.left = p / l.cue.dur * 100 + '%';
+  if (meter) { meter.getFloatTimeDomainData(meterBuf); let k = 0; for (const s of meterBuf) k = Math.max(k, Math.abs(s)); const db = k ? 20 * Math.log10(k) : -60; $('meter').firstElementChild.style.width = Math.max(0, Math.min(100, -db / 60 * 100)) + '%'; }
+  for (const w of timers) { const q = id => w.document.getElementById(id); if (!q('l')) continue; text(q('n'), l ? l.cue.name : ''); text(q('l'), rem); q('l').style.color = soon ? '#ff6b60' : ''; text(q('x'), n ? '次: ' + n.name : ''); }
+}
+
+const AFTER = {stop: '停止', hold: '最後の絵で止める', next: '次へ進む', goto: '指定へ飛ぶ'};
+function renderList() {
+  const box = $('list'); $('empty').hidden = cues().length > 0;
+  box.replaceChildren(...cues().map((c, i) => {
+    const li = document.createElement('li'); li.dataset.id = c.id; li.draggable = true;
+    const on = live?.cue === c; li.className = [sel === c.id && 'sel', on && 'live', nextId === c.id && 'nx'].filter(Boolean).join(' ');
+    li.style.setProperty('--c', c.tag || 'transparent');
+    const add = (cls, s) => { const d = document.createElement('div'); d.className = cls; if (s != null) d.textContent = s; li.append(d); return d; };
+    add('fill'); add('strip'); add('no', i + 1);
+    const th = add('th', c.thumb || c.type === 'color' ? '' : C.TYPES[c.type]); if (c.thumb) th.style.backgroundImage = `url(${c.thumb})`; if (c.type === 'color') th.style.background = c.color;
+    const m = add(''), nm = document.createElement('div'), sb = document.createElement('div'), bad = errs.get(c.id) || (c.type !== 'color' && !urls.has(c.id) && 'ファイルが見つかりません');
+    nm.className = 'nm'; nm.textContent = c.name; sb.className = 'sub dim' + (bad ? ' bad' : ''); sb.textContent = bad || c.note || C.TYPES[c.type]; m.append(nm, sb);
+    const g = cues().findIndex(x => x.id === c.goto);
+    add('dim after', (c.loop === 0 ? 'ループ・' : c.loop > 1 ? c.loop + '回・' : '') + (c.end === 'goto' && g >= 0 ? `${g + 1}へ飛ぶ` : AFTER[c.end]));
+    add('ln', isFinite(C.pass(c)) ? C.time(C.pass(c)) : C.isMedia(c) ? '--' : '無期限'); add('bd', on ? '再生中' : nextId === c.id ? '次' : '');
+    return li;
+  }));
+  const sum = cues().reduce((s, c) => s + (isFinite(C.total(c)) ? C.total(c) : 0), 0);
+  text($('sum'), cues().length ? `${cues().length}件　合計 ${C.time(sum)}` : '');
+  const lost = cues().filter(c => c.type !== 'color' && !urls.has(c.id));
+  $('relink').hidden = !lost.length; text($('lost'), `${lost.length}件の素材を読み込めていません。`); $('grant').hidden = !lost.some(c => handles.has(c.id));
+  if (!byId(nextId)) nextId = null;
+}
+function pickCue(id, scroll) { sel = nextId = id; renderList(); inspect(); stock(); if (scroll) $('list').querySelector('.sel')?.scrollIntoView({block: 'nearest'}); }
+
+// ---- 設定 ----
+const inputs = [...$('form').querySelectorAll('[data-k]')], peek = $('peek');
+let peekAt = 0;
+$('form').onsubmit = e => e.preventDefault();
+function inspect(fresh = true) {
+  const c = byId(sel); $('none').hidden = !!c; $('form').hidden = !c; if (!c) { peek.removeAttribute('src'); return; }
+  for (const el of $('form').querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(c.type);
+  const gt = $('gotobox').querySelector('select'); gt.replaceChildren(new Option('選んでください', ''), ...cues().map((x, i) => new Option(`${i + 1} ${x.name}`, x.id))); $('gotobox').hidden = c.end !== 'goto';
+  for (const el of inputs) {
+    const v = c[el.dataset.k]; if (el === document.activeElement && !fresh) continue;
+    if (el.type === 'checkbox') el.checked = v; else if (el.dataset.t === 'time') el.value = v == null ? '' : C.time(v);
+    else { if (el.dataset.k === 'loop' && ![...el.options].some(o => +o.value === v)) el.add(new Option(v + '回', v)); el.value = v; }
+  }
+  $('volo').textContent = Math.round(c.vol * 100) + '%';
+  $('tags').replaceChildren(...TAGS.map((t, i) => { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', t || 'transparent'); b.setAttribute('aria-pressed', c.tag === t); b.setAttribute('aria-label', i ? '色' + i : '色なし'); b.textContent = t ? '' : '×'; b.onclick = () => { c.tag = t; changed(); }; return b; }));
+  if (C.isMedia(c) && fresh) {
+    const u = c.type === 'video' && urls.get(c.id); if (u ? peek.src !== u : peek.src) u ? peek.src = u : peek.removeAttribute('src');
+    movePeek(c, C.span(c).a); wave(c);
+  }
+  trimView(c);
+}
+function movePeek(c, t) { peekAt = Math.max(0, Math.min(c.dur, t)); if (c.type === 'video' && peek.src) peek.currentTime = peekAt; trimView(c); }
+function trimView(c) {
+  if (!C.isMedia(c) || !c.dur) return;
+  const {a, b} = C.span(c), pc = t => t / c.dur * 100 + '%';
+  $('hA').style.left = $('cutA').style.width = pc(a); $('hB').style.left = $('cutB').style.left = pc(b); $('cutB').style.right = 0; $('at').style.left = pc(peekAt);
+  text($('attime'), C.time(peekAt));
+}
+function setTrim(c, k, t) {
+  const {a, b} = C.span(c);
+  if (k === 'in') c.in = Math.max(0, Math.min(t, b - .1)); else c.out = t >= c.dur - .01 ? null : Math.max(a + .1, t);
+}
+$('trim').onpointerdown = e => {
+  const c = byId(sel), box = $('trim'); if (!c?.dur) return;
+  const r = box.getBoundingClientRect(), {a, b} = C.span(c), off = t => Math.abs(e.clientX - r.left - t / c.dur * r.width), near = Math.min(off(a), off(b));
+  const k = near > 10 ? null : off(a) <= off(b) ? 'in' : 'out'; // 端でもつかめるよう、近いほうのつまみを選ぶ
+  const mv = e => { const t = (e.clientX - r.left) / r.width * c.dur; if (k) { setTrim(c, k, t); movePeek(c, c[k] ?? c.dur); } else movePeek(c, t); };
+  box.setPointerCapture(e.pointerId); if (!k) mv(e);
+  box.onpointermove = mv; box.onpointerup = box.onpointercancel = () => { box.onpointermove = box.onpointerup = box.onpointercancel = null; if (k) { forget(c.id); changed(); } };
+};
+$('setA').onclick = () => { const c = byId(sel); setTrim(c, 'in', peekAt); forget(c.id); changed(); };
+$('setB').onclick = () => { const c = byId(sel); setTrim(c, 'out', peekAt); changed(); };
+$('form').oninput = $('form').onchange = e => {
+  const el = e.target, k = el.dataset.k, c = byId(sel); if (!k || !c) return;
+  if (el.dataset.t === 'time') {
+    if (e.type !== 'change') return;
+    const v = el.value.trim() === '' && k === 'out' ? c.dur : C.parse(el.value);
+    if (v == null) toast('時間は 1:30 や 90 のように入れてください'); else if (k === 'len') c.len = Math.min(v, C.LIM.len[1]); else setTrim(c, k, v);
+    el.value = c[k] == null ? '' : C.time(c[k]);
+  } else if (el.type === 'checkbox') c[k] = el.checked;
+  else if (C.LIM[k]) { const v = Number(el.value); if (el.value === '' || !isFinite(v)) { if (e.type === 'change') el.value = c[k]; return; } c[k] = Math.max(C.LIM[k][0], Math.min(C.LIM[k][1], v)); if (e.type === 'change') el.value = c[k]; }
+  else c[k] = el.value;
+  if (k === 'in') forget(c.id);
+  if (k === 'loop' && live?.cue === c) live.more = c.loop ? Math.min(live.more, c.loop - 1) : Infinity;
+  changed();
+};
+function changed() { renderList(); inspect(false); stock(); save(); }
+
+const waves = new Map();
+async function wave(c) {
+  const cv = $('wave'), x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+  let w = waves.get(c.id);
+  if (!w && files.has(c.id) && files.get(c.id).size < 5e8 && c.dur < 3600) { // 大きすぎる素材はメモリを使い切るので描かない
+    w = files.get(c.id).arrayBuffer().then(b => new OfflineAudioContext(1, 1, 8000).decodeAudioData(b)).then(b => {
+      const d = b.getChannelData(0), n = cv.width, s = d.length / n, r = new Float32Array(n);
+      for (let i = 0; i < n; i++) for (let j = Math.floor(i * s); j < (i + 1) * s; j++) r[i] = Math.max(r[i], Math.abs(d[j] || 0));
+      return r;
+    }).catch(() => null); // 音声なし
+    waves.set(c.id, w);
+  }
+  const r = await w; if (!r || sel !== c.id) return;
+  x.clearRect(0, 0, cv.width, cv.height); x.fillStyle = '#6d8296'; r.forEach((v, i) => x.fillRect(i, 64 - v * 60, 1, Math.max(1, v * 120)));
+}
+
+// ---- 素材を足す ----
+const EXT = {video: /\.(mp4|m4v|mov|webm|mkv|ogv)$/i, audio: /\.(mp3|wav|m4a|aac|flac|ogg|opus|aif|aiff)$/i, image: /\.(jpe?g|png|gif|webp|avif|svg|bmp)$/i};
+const kind = f => Object.keys(EXT).find(k => EXT[k].test(f.name)) || Object.keys(EXT).find(k => f.type.startsWith(k + '/'));
+function attach(c, file, handle) {
+  forget(c.id); if (urls.has(c.id) && live?.cue !== c) URL.revokeObjectURL(urls.get(c.id));
+  files.set(c.id, file); urls.set(c.id, URL.createObjectURL(file)); errs.delete(c.id); waves.delete(c.id); if (handle) handles.set(c.id, handle);
+}
+async function probe(c) { // 長さと縮小画像を調べる
+  const small = (s, w, h) => { const cv = document.createElement('canvas'); cv.width = 144; cv.height = 82; const x = cv.getContext('2d'), [a, b] = C.fit(144, 82, w, h, 'contain'); x.drawImage(s, 72 - a / 2, 41 - b / 2, a, b); return cv.toDataURL('image/jpeg', .7); };
+  try {
+    if (c.type === 'image') { const i = new Image(); i.src = urls.get(c.id); await i.decode(); c.thumb = small(i, i.naturalWidth, i.naturalHeight); return; }
+    const v = document.createElement(c.type); v.muted = true; v.preload = 'auto'; v.src = urls.get(c.id);
+    const ev = n => new Promise((r, j) => { v['on' + n] = r; v.onerror = j; });
+    await ev('loadedmetadata');
+    if (!isFinite(v.duration)) { v.currentTime = 1e9; await ev('durationchange'); } // 長さの情報を持たない録画
+    c.dur = v.duration;
+    if (c.type === 'video') { if (!v.videoWidth) throw 0; v.currentTime = Math.min(c.dur * .1, 5); await ev('seeked'); c.thumb = small(v, v.videoWidth, v.videoHeight); }
+    v.removeAttribute('src'); v.load();
+  } catch { errs.set(c.id, 'このファイルの形式は再生できません'); }
+}
+async function addFiles(list, at = cues().length) { // list: [{file, handle}]
+  const made = [], skip = [];
+  for (const {file, handle} of list) {
+    const type = kind(file); if (!type) { if (!file.name.startsWith('.')) skip.push(file.name); continue; }
+    const c = C.make(uid(), type, {name: file.name.replace(/\.[^.]+$/, ''), file: {name: file.name, size: file.size}}); attach(c, file, handle); made.push(c);
+  }
+  cues().splice(at, 0, ...made); if (made.length && !nextId) sel = nextId = made[0].id;
+  renderList();
+  for (const c of made) { await probe(c); if (byId(c.id)) renderList(); }
+  if (made.length) { inspect(); stock(); save(); }
+  if (skip.length) toast(`対応していないファイルを除きました: ${skip.slice(0, 3).join('、')}${skip.length > 3 ? ' ほか' : ''}`);
+}
+async function expand(h) { // フォルダは中身を名前順に
+  if (h.kind === 'file') return [{file: await h.getFile(), handle: h}];
+  const a = []; for await (const x of h.values()) a.push(x); a.sort((x, y) => x.name.localeCompare(y.name, 'ja', {numeric: true}));
+  return (await Promise.all(a.map(expand))).flat();
+}
+let pickThen;
+async function choose(then) {
+  if (window.showOpenFilePicker) { try { then((await Promise.all((await showOpenFilePicker({multiple: true})).map(expand))).flat()); } catch (e) { if (e.name !== 'AbortError') toast('ファイルを開けませんでした'); } return; }
+  pickThen = then; $('pick').click();
+}
+$('pick').onchange = e => { const l = [...e.target.files].map(file => ({file})); e.target.value = ''; (pickThen || addFiles)(l); pickThen = null; };
+$('addfile').onclick = $('first').onclick = () => choose(l => addFiles(l));
+$('addcolor').onclick = () => { const c = C.make(uid(), 'color', {name: '黒', len: 0}); cues().push(c); pickCue(c.id, true); save(); };
+
+function relink(list) { // 名前と大きさ、だめなら名前だけで結び直す
+  let n = 0;
+  for (const c of cues()) if (c.file && !urls.has(c.id)) {
+    const f = list.find(x => x.file.name === c.file.name && x.file.size === c.file.size) || list.find(x => x.file.name === c.file.name);
+    if (f) { attach(c, f.file, f.handle); n++; if (!c.dur || !c.thumb) probe(c).then(renderList); }
+  }
+  toast(n ? `${n}件を結び直しました` : '同じ名前のファイルがありませんでした'); renderList(); inspect(); stock(); save();
+}
+$('find').onclick = () => choose(relink);
+async function reopen(ask) {
+  for (const c of cues()) { const h = handles.get(c.id); if (!h || urls.has(c.id)) continue;
+    try { if (await h[ask ? 'requestPermission' : 'queryPermission']({mode: 'read'}) === 'granted') attach(c, await h.getFile()); } catch { /* 移動・削除された */ } }
+  renderList(); inspect(); stock();
+}
+$('grant').onclick = () => reopen(true);
+
+// ---- 保存。この端末には自動、ほかへ持ち出すときはファイル ----
+const db = new Promise((res, rej) => { const r = indexedDB.open('cue-player', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+db.catch(() => {});
+let saveT, warned;
+function save() { clearTimeout(saveT); saveT = setTimeout(flush, 300); }
+async function flush() {
+  clearTimeout(saveT); saveT = null;
+  try { const tx = (await db).transaction('kv', 'readwrite'), keep = new Map([...handles].filter(([id]) => byId(id)));
+    tx.objectStore('kv').put({proj, handles: keep}, 'last'); await new Promise((r, j) => { tx.oncomplete = r; tx.onabort = tx.onerror = () => j(tx.error); }); }
+  catch { if (!warned) { warned = true; toast('この端末に自動保存できません。「保存」でファイルに残してください'); } }
+}
+function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); renderList(); inspect(); }
+function resize() { const [w, h] = proj.size.split('x').map(Number); stage.width = w; stage.height = h; }
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(proj, null, 1)], {type: 'application/json'})); a.download = (proj.name || 'プロジェクト').replace(/[\\/:*?"<>|]/g, '_') + '.cueplayer'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('キューの並びと設定を保存しました。素材のファイルは含まれません'); };
+$('open').onclick = () => { if (live) return toast('再生中は開けません。先に停止してください'); $('pickproj').click(); };
+$('pickproj').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const p = C.load(await f.text()); if (!p) return toast('このファイルはプロジェクトとして読めません');
+  const old = proj, h = new Map(handles), fl = new Map(files); use(p); save();
+  toast(`「${p.name || f.name}」を開きました`, () => { use(old); h.forEach((v, k) => handles.set(k, v)); for (const c of cues()) if (fl.has(c.id)) attach(c, fl.get(c.id)); renderList(); inspect(); save(); });
+};
+$('title').oninput = e => { proj.name = e.target.value; save(); };
+$('size').replaceChildren(...C.SIZES.map(s => new Option(s.replace('x', ' × '), s))); $('size').onchange = e => { proj.size = e.target.value; resize(); save(); };
+
+// ---- 並べ替えと削除 ----
+function move(id, to) { const from = cues().findIndex(c => c.id === id); if (from < 0) return; const [c] = cues().splice(from, 1); cues().splice(to > from ? to - 1 : to, 0, c); changed(); }
+function remove() {
+  const c = byId(sel); if (!c) return; if (live?.cue === c || pending === c.id) return toast('再生中のキューは削除できません');
+  const i = cues().indexOf(c); cues().splice(i, 1); forget(c.id); const n = cues()[i] || cues()[i - 1]; if (nextId === c.id) nextId = n?.id || null; sel = n?.id || null; renderList(); inspect(); stock(); save();
+  toast(`「${c.name}」を削除しました`, () => { cues().splice(i, 0, c); pickCue(c.id, true); save(); });
+}
+$('del').onclick = remove;
+$('dup').onclick = () => { const c = byId(sel), d = {...c, id: uid(), name: c.name + ' のコピー'}; if (files.has(c.id)) attach(d, files.get(c.id), handles.get(c.id)); cues().splice(cues().indexOf(c) + 1, 0, d); pickCue(d.id, true); save(); };
+$('list').onclick = e => { const li = e.target.closest('li'); if (li) pickCue(li.dataset.id); };
+$('list').ondblclick = e => { const li = e.target.closest('li'); if (li) go(byId(li.dataset.id)); };
+let dragId; const unover = () => document.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+$('list').ondragstart = e => { dragId = e.target.closest('li')?.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); };
+$('list').ondragend = () => { dragId = null; unover(); };
+document.ondragover = e => { e.preventDefault(); unover(); if (!dragId) document.body.classList.add('drag'); e.target.closest?.('#list li')?.classList.add('over'); };
+document.ondragleave = e => { if (!e.relatedTarget) { document.body.classList.remove('drag'); unover(); } };
+document.ondrop = async e => {
+  e.preventDefault(); document.body.classList.remove('drag'); unover();
+  const li = e.target.closest?.('#list li'), at = li ? cues().findIndex(c => c.id === li.dataset.id) : cues().length;
+  if (dragId) { move(dragId, at); dragId = null; return; }
+  const got = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => { const file = i.getAsFile(); return {file, h: i.getAsFileSystemHandle?.()}; }); // await の前に全部取り出す
+  const list = (await Promise.all(got.map(async ({file, h}) => { try { const x = await h; if (x) return await expand(x); } catch { /* 下で File を使う */ } return file ? [{file}] : []; }))).flat();
+  if (list.length) addFiles(list, at);
+};
+
+// ---- 操作 ----
+$('go').onclick = () => go(byId(nextId)); $('play').onclick = toggle; $('stop').onclick = panic; $('rew').onclick = () => live && seek(C.span(live.cue).a);
+for (const b of document.querySelectorAll('[data-tail]')) b.onclick = () => { if (!live) return; const e = C.span(live.cue).b; if (isFinite(e)) seek(e - b.dataset.tail * rate(live)); };
+const unloop = () => { if (live) { live.more = 0; stock(); } }; $('unloop').onclick = unloop;
+const blackout = () => { black = !black; $('black').setAttribute('aria-pressed', black); }; $('black').onclick = blackout;
+$('test').onclick = () => { testing = !testing; $('test').setAttribute('aria-pressed', testing); };
+$('help').onclick = () => $('keys').showModal();
+$('seek').oninput = e => { seeking = true; const {a, b} = live ? C.span(live.cue) : {}; if (live) seek(a + (b - a) * e.target.value); }; $('seek').onchange = () => seeking = false;
+$('master').oninput = e => { audio(); master.gain.setTargetAtTime(+e.target.value, ac.currentTime, .01); };
+// マウスで押したボタンにフォーカスを残さない(次の Space がそのボタンを押してしまうため)
+document.addEventListener('click', e => { if (e.detail && e.target.closest('button,input[type=range],input[type=checkbox]')) document.activeElement.blur(); });
+function onkey(e) {
+  if (e.isComposing || $('keys').open) return;
+  const t = e.target, typing = t.matches?.('input:not([type=range],[type=checkbox]),textarea,select');
+  if (typing) { if (e.key === 'Escape') t.blur(); return; }
+  if (e.metaKey || e.ctrlKey) return;
+  const i = cues().findIndex(c => c.id === sel), k = e.key;
+  if ((k === ' ' || k === 'Enter') && t.matches?.('button,input')) return;
+  if (e.repeat && !k.startsWith('Arrow')) return e.preventDefault(); // 押しっぱなしで二重に進めない
+  if (k === ' ') toggle(); else if (k === 'Enter') go(byId(nextId)); else if (k === 'Escape') panic();
+  else if ((k === 'ArrowUp' || k === 'ArrowDown') && t.type !== 'range') { const d = k === 'ArrowUp' ? -1 : 1; if (e.altKey) { if (cues()[i + d]) move(sel, d < 0 ? i - 1 : i + 2); } else { const c = cues()[Math.max(0, Math.min(cues().length - 1, i + d))]; if (c) pickCue(c.id, true); } }
+  else if (k === 'l' || k === 'L') unloop(); else if (k === 'b' || k === 'B') blackout(); else if (k === 'Delete' || k === 'Backspace') remove(); else return;
+  e.preventDefault();
+}
+document.addEventListener('keydown', onkey);
+addEventListener('beforeunload', e => { if (saveT) flush(); if (live) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('pagehide', () => { for (const w of [...outs, ...timers]) w.close(); });
+
+resize(); showOuts(); renderList(); paint();
+db.then(d => new Promise(r => { const q = d.transaction('kv').objectStore('kv').get('last'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); })).then(async s => {
+  const p = s && C.clean(s.proj); if (!p || cues().length) return;
+  use(p); if (s.handles instanceof Map) s.handles.forEach((h, id) => handles.set(id, h)); await reopen(false);
+}).catch(() => {});

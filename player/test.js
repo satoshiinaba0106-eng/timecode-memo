@@ -1,0 +1,26 @@
+// node player/test.js
+const assert = require('node:assert'), C = require('./core.js');
+assert.equal(C.time(0), '00:00.0'); assert.equal(C.time(83.45), '01:23.4'); assert.equal(C.time(3723.5), '1:02:03.5'); assert.equal(C.time(-1), '00:00.0'); assert.equal(C.time(Infinity), '--:--.-');
+for (let i = 0; i < 50000; i += 7) assert.equal(C.parse(C.time(i / 10)), i / 10 % 1 ? C.parse(C.time(i / 10)) : i / 10);
+assert.equal(C.parse('90'), 90); assert.equal(C.parse('1:30'), 90); assert.equal(C.parse('１：３０．５'), 90.5);
+for (const b of ['', 'a', '-1', '1:', '1:2:3:4']) assert.equal(C.parse(b), null);
+// 範囲と長さ
+const v = C.make('v', 'video', {dur: 20, in: 5, out: 15, speed: 2});
+assert.deepEqual(C.span(v), {a: 5, b: 15}); assert.equal(C.pass(v), 5); assert.equal(C.total({...v, loop: 3}), 15); assert.equal(C.total({...v, loop: 0}), Infinity);
+assert.deepEqual(C.span({...v, out: 99}), {a: 5, b: 20}); assert.equal(C.total(C.make('i', 'image', {len: 0})), Infinity);
+// 自動で続くキュー
+const l = [C.make('a', 'color', {end: 'next'}), C.make('b', 'color', {end: 'goto', goto: 'a'}), C.make('c', 'color', {end: 'next'})];
+assert.equal(C.follow(l, l[0]), l[1]); assert.equal(C.follow(l, l[1]), l[0]); assert.equal(C.follow(l, l[2]), null); assert.equal(C.follow(l, {...l[1], goto: 'x'}), null); assert.equal(C.follow(l, v), null);
+// フェード
+const f = {fadeIn: 2, fadeOut: 4};
+assert.equal(C.level(f, 0, 10), 0); assert.equal(C.level(f, 1, 10), .5); assert.equal(C.level(f, 5, 10), 1); assert.equal(C.level(f, 5, 1), .25); assert.equal(C.level(f, 0, 10, true), 1); assert.equal(C.level({}, 0, 0), 1);
+// 収め方
+assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'contain'), [1080, 1080]); assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'cover'), [1920, 1920]); assert.deepEqual(C.fit(1920, 1080, 10, 10, 'fill'), [1920, 1080]);
+// 保存と読み込み
+const p = {kind: 'cue-player', v: 1, name: '本番', size: '1280x720', cues: [v, ...l]};
+assert.deepEqual(C.load(JSON.stringify(p)), p);
+assert.equal(C.load('x'), null); assert.equal(C.load('{}'), null); assert.equal(C.load('null'), null);
+const bad = C.clean({...p, size: '9x9', cues: [null, {id: 'a', type: 'constructor'}, {id: '"><', type: 'color'}, {id: 'ok', type: 'color', speed: 0, vol: 'x', end: 'boom', thumb: 'http://x', color: 'red', in: 5, out: 2}, {id: 'ok', type: 'color'}]});
+assert.deepEqual([bad.size, bad.cues.length], ['1920x1080', 1]);
+assert.deepEqual([bad.cues[0].speed, bad.cues[0].vol, bad.cues[0].end, bad.cues[0].thumb, bad.cues[0].color, bad.cues[0].out], [.25, 1, 'stop', '', '#000000', null]);
+console.log('ok player');

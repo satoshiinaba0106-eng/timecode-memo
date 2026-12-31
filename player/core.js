@@ -1,0 +1,80 @@
+// 時間の計算、キューの進み方、フェード、プロジェクトの読み書き。画面には触れない。
+const Core = (() => {
+  const TYPES = {video: '動画', image: '静止画', audio: '音声', color: '単色'};
+  const p2 = n => String(n).padStart(2, '0');
+  const isMedia = c => c.type === 'video' || c.type === 'audio';
+
+  // 秒 -> 1:02:03.4(1時間未満は 02:03.4)
+  function time(s) {
+    if (!isFinite(s)) return '--:--.-';
+    const d = Math.floor(Math.max(0, s) * 10 + 1e-6), h = Math.floor(d / 36000);
+    return `${h ? h + ':' : ''}${p2(Math.floor(d / 600) % 60)}:${p2(Math.floor(d / 10) % 60)}.${d % 10}`;
+  }
+  // "90"、"1:30"、"1:02:03.5" -> 秒。不正なら null
+  function parse(str) {
+    str = String(str).normalize('NFKC').trim();
+    if (!/^(\d+:){0,2}\d+(\.\d+)?$/.test(str)) return null;
+    return str.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+  }
+
+  const BASE = {name: '', note: '', tag: '', len: 10, dur: 0, in: 0, out: null, start: 'play', end: 'stop', goto: '', loop: 1,
+    fadeIn: 0, fadeOut: 0, xfade: 0, speed: 1, vol: 1, fit: 'contain', scale: 1, x: 0, y: 0, rot: 0, flipX: false, flipY: false, color: '#000000', file: null, thumb: ''};
+  const make = (id, type, o = {}) => ({...BASE, id, type, ...o});
+
+  // 使う範囲。静止画と単色は len 秒(0 なら次の操作まで出し続ける)
+  function span(c) {
+    if (!isMedia(c)) return {a: 0, b: c.len || Infinity};
+    const end = c.dur || Infinity, b = c.out == null ? end : Math.min(c.out, end), a = Math.min(c.in, b);
+    return {a, b};
+  }
+  const pass = c => { const {a, b} = span(c); return (b - a) / (isMedia(c) ? c.speed : 1); }; // 1回分の実時間
+  const total = c => c.loop ? pass(c) * c.loop : Infinity;
+
+  // 終わったあとに自動で始まるキュー
+  function follow(list, c) {
+    if (c.end === 'next') return list[list.findIndex(x => x.id === c.id) + 1] || null;
+    if (c.end === 'goto') return list.find(x => x.id === c.goto) || null;
+    return null;
+  }
+  // 明るさと音量(0〜1)。past = 始まってからの秒、left = 終わりまでの秒
+  function level(c, past, left, skipIn) {
+    const i = skipIn || !c.fadeIn ? 1 : past / c.fadeIn, o = !c.fadeOut ? 1 : left / c.fadeOut;
+    return Math.max(0, Math.min(1, i, o));
+  }
+  // 画面 W×H に素材 w×h を収める大きさ
+  function fit(W, H, w, h, how) {
+    if (how === 'fill') return [W, H];
+    const k = how === 'none' ? 1 : how === 'cover' ? Math.max(W / w, H / h) : Math.min(W / w, H / h);
+    return [w * k, h * k];
+  }
+
+  const SIZES = ['1920x1080', '1280x720', '3840x2160', '1920x1200', '1024x768', '1080x1920'];
+  const LIM = {len: [0, 86400], dur: [0, 1e6], in: [0, 1e6], loop: [0, 999], fadeIn: [0, 60], fadeOut: [0, 60], xfade: [0, 60], speed: [.25, 4], vol: [0, 2], scale: [.05, 10], x: [-200, 200], y: [-200, 200], rot: [-360, 360]};
+  const ONE = {start: ['play', 'pause'], end: ['stop', 'hold', 'next', 'goto'], fit: ['contain', 'cover', 'fill', 'none']};
+  const num = (v, k, d) => typeof v === 'number' && isFinite(v) ? Math.max(LIM[k][0], Math.min(LIM[k][1], v)) : d;
+  // 外から来たプロジェクトを、知っている項目と範囲だけにする。プロジェクトでなければ null
+  function clean(p) {
+    if (!p || p.kind !== 'cue-player' || !Array.isArray(p.cues)) return null;
+    const seen = new Set(), cues = [];
+    for (const r of p.cues) {
+      if (!r || !Object.hasOwn(TYPES, r.type) || !/^[\w-]{1,40}$/.test(r.id) || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const c = make(r.id, r.type);
+      for (const k in LIM) c[k] = num(r[k], k, c[k]);
+      c.loop = Math.round(c.loop);
+      for (const k in ONE) if (ONE[k].includes(r[k])) c[k] = r[k];
+      for (const k of ['name', 'note', 'goto']) if (typeof r[k] === 'string') c[k] = r[k].slice(0, 2000);
+      for (const k of ['flipX', 'flipY']) c[k] = r[k] === true;
+      for (const k of ['color', 'tag']) if (/^#[0-9a-f]{6}$/i.test(r[k])) c[k] = r[k];
+      if (typeof r.out === 'number' && r.out > c.in) c.out = r.out;
+      if (r.file && typeof r.file.name === 'string') c.file = {name: r.file.name, size: Number(r.file.size) || 0};
+      if (/^data:image\/(jpeg|png);base64,[\w+/=]+$/.test(r.thumb)) c.thumb = r.thumb;
+      cues.push(c);
+    }
+    return {kind: 'cue-player', v: 1, name: typeof p.name === 'string' ? p.name.slice(0, 200) : '', size: SIZES.includes(p.size) ? p.size : SIZES[0], cues};
+  }
+  function load(text) { try { return clean(JSON.parse(text)); } catch { return null; } }
+
+  return {TYPES, SIZES, LIM, isMedia, time, parse, make, span, pass, total, follow, level, fit, clean, load};
+})();
+if (typeof module !== 'undefined') module.exports = Core;

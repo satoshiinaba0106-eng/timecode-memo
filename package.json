@@ -3,8 +3,9 @@
   "version": "1.4.0",
   "private": true,
   "scripts": {
-    "test": "node test.js",
-    "build": "node build.js"
+    "test": "node test.js && node player/test.js",
+    "build": "node build.js",
+    "build:player": "node player/build.js"
   },
   "dependencies": {
     "@capacitor/android": "8.7.2",

@@ -15,5 +15,13 @@
 `release.keystore` と `keystore.properties` は公開・コミットしない。Androidの更新版は**同じ鍵**で署名しないと上書きできない。
 アプリID `jp.tcmemo.app` は、ストアに出したあとは変えられない。
 
+## キュープレーヤー(`player/`)
+本番の動画・静止画・音声を順番に出す、PCのChrome/Edge向けの送出ツール。TCメモとは独立していて、公開中の `docs/` には含まれない。
+`player/index.html` をそのまま開けば動く。`npm run build:player` で、1ファイルにまとめた `dist/cue-player.html` を作る。
+
+- 素材はコピーせず、元のファイルを読む。並びと設定は端末に自動保存される(`.cueplayer` に書き出しもできる。素材は含まない)
+- 再生できるのはブラウザが対応する形式(MP4のH.264、WebMなど)。ProRes と HAP は不可
+- `core.js` が計算(`test.js` で確認)、`app.js` が送出と画面
+
 ## フォント
 `fonts/noto-sans-jp.woff2` は Noto Sans JP(SIL OFL 1.1、`fonts/OFL.txt`)を、JIS第1水準とかな・英数に絞ったもの。含まれない字は端末のゴシック体で表示される。
