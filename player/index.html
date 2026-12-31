@@ -70,7 +70,7 @@ header #title{background:none;width:280px;font-weight:600}header #title:hover,he
 #list li .fill{position:absolute;inset:0 auto 0 0;background:#c8473f47;width:0;pointer-events:none}
 #list li.live{background:#c8473f24}#list li.live.sel{background:#c8473f3d}
 #list li.over{box-shadow:0 -2px #fff}#list:has(.over) li{overflow:visible}
-.no{text-align:right;color:var(--dim)}.live .no,.live .bd{color:var(--livetext)}.nx .no,.nx .bd{color:var(--nexttext)}
+.no{text-align:right;color:var(--dim)}.nx .no,.nx .bd{color:var(--nexttext)}.live .no,.live .bd{color:var(--livetext)}
 .th{width:64px;height:36px;border-radius:3px;background:#000 center/contain no-repeat;display:grid;place-items:center;color:var(--dim);font-size:11px}
 .nm,.sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nm i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:8px;vertical-align:1px}
@@ -80,6 +80,13 @@ header #title{background:none;width:280px;font-weight:600}header #title:hover,he
 #empty p{margin:0;font-size:16px}
 body.drag #listbox{box-shadow:inset 0 0 0 2px #fff;border-radius:10px}
 #relink{margin:0 20px 10px;padding:6px 6px 6px 14px;background:var(--field);border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}#lost{flex:1}
+
+/* テロップ */
+.tabs{display:flex;gap:4px;margin:-4px 0 14px -10px}.tabs button{color:var(--dim)}.tabs button[aria-selected=true]{color:var(--ink);font-weight:600}
+#telview{display:block;width:100%;border-radius:4px;background:#000}
+.act{display:flex;gap:6px;margin:10px 0 14px}.act button{flex:1;min-height:40px}.act .on{background:var(--live);color:#fff}
+#tels{list-style:none;margin:0 -8px 4px;padding:0}#tels button{display:flex;width:100%;gap:8px;text-align:left;align-items:baseline;min-height:36px;padding:6px 8px}#tels button[aria-current=true]{background:var(--field)}#tels span{overflow:hidden;text-overflow:ellipsis}#tels span:first-child{flex:1}#tels .out{color:var(--livetext);font-size:12px}
+#at{display:grid;grid-template-columns:repeat(3,26px);gap:3px}#at button{min-height:18px;height:18px;padding:0;border-radius:3px;background:var(--field)}#at button:hover{background:#555}#at button[aria-pressed=true]{background:var(--ink)}
 
 /* 設定 */
 #insp{grid-column:2;grid-row:2/4;background:var(--side);overflow-y:auto;padding:16px 16px 28px;margin-top:16px;border-radius:10px 0 0 0}
@@ -136,7 +143,28 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
   <div id="empty"><p>動画・静止画・音声を、ここにドラッグ</p><button id="first" class="box">ファイルを選ぶ</button></div>
   <ol id="list"></ol>
 </section>
-<aside id="insp" aria-label="キューの設定"><p class="dim" id="none">キューを選ぶと、ここで設定できます。</p>
+<aside id="insp" aria-label="設定">
+  <div class="tabs" role="tablist"><button role="tab" id="tabcue" aria-controls="cuepane" aria-selected="true">キュー</button><button role="tab" id="tabtel" aria-controls="telpane" aria-selected="false">テロップ</button></div>
+  <div id="telpane" role="tabpanel" aria-labelledby="tabtel" hidden>
+    <div id="telbox"><canvas id="telview" width="640" height="360" role="img" aria-label="テロップの仕上がり"></canvas>
+    <div class="act"><button id="telgo" class="box">出す</button><button id="telup" class="box" hidden>直した内容を反映</button></div></div>
+    <ol id="tels"></ol>
+    <button id="teladd" class="box">テロップを追加</button>
+    <form id="telform">
+      <fieldset><legend>文字</legend>
+        <label class="f"><span>大きい文字</span><textarea data-m="text" rows="2" placeholder="山田 花子"></textarea></label>
+        <label class="f"><span>小さい文字</span><textarea data-m="sub" rows="1" placeholder="肩書きなど"></textarea></label></fieldset>
+      <fieldset><legend>見た目</legend>
+        <div class="f"><span>位置</span><div id="at"></div></div>
+        <label class="f"><span>大きさ</span><input data-m="size" type="range" min="2" max="20" step="0.5"></label>
+        <label class="f"><span>背景</span><select data-m="look"><option value="band">帯を敷く</option><option value="edge">文字を縁取る</option><option value="plain">なし</option></select></label>
+        <label class="f"><span>書体</span><select data-m="font"><option value="gothic">ゴシック</option><option value="mincho">明朝</option></select></label>
+        <label class="f"><span>文字の色</span><input type="color" data-m="ink"></label>
+        <label class="f" id="bandbox"><span>帯・縁の色</span><input type="color" data-m="band"></label></fieldset>
+      <div class="keys sub" style="margin-top:22px"><button type="button" id="teldup">複製</button><button type="button" id="teldel">削除</button></div>
+    </form>
+  </div>
+  <div id="cuepane" role="tabpanel" aria-labelledby="tabcue"><p class="dim" id="none">キューを選ぶと、ここで設定できます。</p>
   <form id="form" hidden>
     <div data-for="video"><video id="peek" muted playsinline preload="auto"></video></div>
     <div data-for="video audio"><div id="trim"><canvas id="wave" width="640" height="128"></canvas><div class="out" id="cutA"></div><div class="out" id="cutB"></div><div class="at" id="at"></div><div class="at run" id="run"></div><div class="h" id="hA"></div><div class="h" id="hB"></div></div>
@@ -145,6 +173,7 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
       <label class="f"><span>名前</span><input data-k="name"></label>
       <div class="f"><span>色</span><div class="tags" id="tags"></div></div>
       <label class="f"><span>メモ</span><textarea data-k="note" rows="2"></textarea></label>
+      <label class="f"><span>テロップ</span><select data-k="telop" title="このキューが出ているあいだ、自動で重ねます"></select></label>
       <label class="f" data-for="color"><span>画面の色</span><input type="color" data-k="color"></label></fieldset>
     <fieldset><legend>時間</legend>
       <label class="f" data-for="video audio"><span>始点</span><input data-k="in" data-t="time"></label>
@@ -168,10 +197,10 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
       <label class="f"><span>回転</span><span class="u" data-u="度"><input data-k="rot" type="number" min="-360" max="360" step="1"></span></label>
       <div class="f"><span>反転</span><div class="pair"><label><input type="checkbox" data-k="flipX"> 左右</label><label><input type="checkbox" data-k="flipY"> 上下</label></div></div></details>
     <div class="keys sub" style="margin-top:22px"><button type="button" id="dup">複製</button><button type="button" id="del">削除</button></div>
-  </form>
+  </form></div>
 </aside>
 <div id="toast" role="status" hidden><span></span><button hidden>取り消す</button></div>
-<dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキューを削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
+<dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>T</kbd></dt><dd>選んだテロップを出す・消す</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキュー(テロップの欄ではテロップ)を削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
 <input type="file" id="pick" multiple hidden><input type="file" id="pickproj" accept=".cueplayer,.json" hidden>
 <script src="core.js"></script>
 <script src="app.js"></script>

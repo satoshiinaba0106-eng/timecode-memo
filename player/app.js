@@ -89,19 +89,21 @@ async function go(c) {
   if (x) { l.x = {at: now(), d: x}; l.skipIn = true; leave(live, x); }
   else { live && dispose(live.m); clearLeaving(); }
   live = l; if (l.on) run(l);
+  const tl = telById(c.telop); tl ? showTelop(tl, true) : hideTelop(true);
   const i = cues().indexOf(c), f = C.follow(cues(), c) || cues()[i + 1];
-  if (f) nextId = f.id;
+  nextId = f?.id || null; // 最後まで来たら空にし、押し間違いで出し直さない
   stock(); step(); renderList(); return true;
 }
 function leave(l, d) { l.out = {at: now(), d, from: l.lv}; leaving.push(l); }
 function clearLeaving() { leaving.forEach(l => dispose(l.m)); leaving = []; }
 function stop(d) {
   token++; pending = null;
-  if (live) { if (d) leave(live, d); else dispose(live.m); live = null; } 
+  if (live) { if (d) leave(live, d); else dispose(live.m); live = null; }
   if (!d) clearLeaving();
+  hideTelop(true);
   stock(); renderList();
 }
-function panic() { live ? stop(1) : stop(0); }
+function panic() { const d = live ? 1 : 0; hideTelop(); if (!d) shows = []; stop(d); }
 function toggle() {
   if (!live || live.held) return go(byId(nextId));
   audio(); live.on = !live.on;
@@ -132,6 +134,7 @@ function again(l) { // 繰り返し:待たせておいた2つ目に差し替え�
 let last = now();
 function step() {
   const t = now(), dt = t - last; last = t;
+  for (const s of [...shows]) { s.lv = Math.max(0, Math.min(1, s.lv + (s.on ? dt : -dt) / .4)); if (!s.on && !s.lv) shows.splice(shows.indexOf(s), 1); }
   for (const l of [...leaving]) {
     const p = (t - l.out.at) / l.out.d;
     if (p >= 1) { leaving.splice(leaving.indexOf(l), 1); dispose(l.m); continue; }
@@ -188,6 +191,84 @@ function draw() {
   if (testing) return pattern();
   if (black) return;
   leaving.forEach(drawLayer); if (live) drawLayer(live);
+  g.globalCompositeOperation = 'source-over';
+  for (const s of shows) { g.globalAlpha = s.lv; g.drawImage(plate(s, stage.width, stage.height), 0, 0); }
+}
+
+// ---- テロップ。キューとは別の層で、映像の上に重ねる ----
+let shows = [], telSel = null, tab = 'cue';
+const telById = id => proj.telops.find(t => t.id === id), shownTel = () => shows.find(s => s.on);
+const FONT = {gothic: '"Hiragino Sans","Yu Gothic UI","Noto Sans JP",Meiryo,sans-serif', mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif'};
+function showTelop(t, auto = false) { // 出した時点の内容を写し取る。直している途中の文字を客席に見せないため
+  if (!t.text.trim() && !t.sub.trim()) { if (!auto) toast('文字を入れてから出してください'); return; }
+  for (const s of shows) s.on = false;
+  shows.push({t: {...t}, on: true, lv: 0, auto}); wake(); renderTel();
+}
+function hideTelop(autoOnly) { for (const s of shows) if (!autoOnly || s.auto) s.on = false; renderTel(); }
+function plate(s, W, H) { // 1枚の透明な絵に描いておき、毎回は写すだけにする
+  if (s.cv && s.cv.width === W && s.cv.height === H) return s.cv;
+  const cv = s.cv = document.createElement('canvas'); cv.width = W; cv.height = H; drawTelop(cv.getContext('2d'), s.t, W, H); return cv;
+}
+function drawTelop(x, t, W, H) {
+  const rows = (s, k, w) => s.trim() ? s.trim().split('\n').map(s => ({s, k, w})) : [], all = [...rows(t.text, 1, 600), ...rows(t.sub, .55, 400)]; if (!all.length) return;
+  const font = (r, px) => `${r.w} ${px * r.k}px ${FONT[t.font]}`, mx = W * .05, my = H * .06; // 端が切れる画面でも読める余白
+  let px = H * t.size / 100; const band = t.look === 'band';
+  const wide = () => Math.max(...all.map(r => { x.font = font(r, px); return x.measureText(r.s).width; })), high = () => all.reduce((h, r) => h + px * r.k * 1.3, 0);
+  px *= Math.min(1, (W - mx * 2) / (wide() + (band ? px * 1.2 : 0)), (H - my * 2) / (high() + (band ? px * .7 : 0))); // はみ出すなら縮める
+  const w = wide(), h = high(), px1 = band ? px * .6 : 0, py = band ? px * .35 : 0, bw = w + px1 * 2, bh = h + py * 2, cx = t.at % 3, cy = Math.floor(t.at / 3);
+  const l = mx + (W - mx * 2 - bw) * cx / 2, top = my + (H - my * 2 - bh) * cy / 2;
+  if (band) { x.globalAlpha = .75; x.fillStyle = t.band; x.fillRect(l, top, bw, bh); x.globalAlpha = 1; }
+  x.textAlign = ['left', 'center', 'right'][cx]; x.textBaseline = 'middle'; x.lineJoin = 'round';
+  let y = top + py;
+  for (const r of all) {
+    const lh = px * r.k * 1.3, tx = l + px1 + w * cx / 2; x.font = font(r, px);
+    if (t.look === 'edge') { x.strokeStyle = t.band; x.lineWidth = px * r.k * .18; x.strokeText(r.s, tx, y + lh / 2); }
+    x.fillStyle = t.ink; x.fillText(r.s, tx, y + lh / 2); y += lh;
+  }
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const title = t => (t.text.trim() || t.sub.trim()).split('\n')[0] || '(文字なし)';
+const telIn = [...$('telform').querySelectorAll('[data-m]')];
+function setTab(k) { tab = k; $('cuepane').hidden = k !== 'cue'; $('telpane').hidden = k !== 'tel'; $('tabcue').setAttribute('aria-selected', k === 'cue'); $('tabtel').setAttribute('aria-selected', k === 'tel'); renderTel(); if (k === 'cue') inspect(false); }
+$('tabcue').onclick = () => setTab('cue'); $('tabtel').onclick = () => { setTab('tel'); fillTel(); };
+function renderTel() {
+  if (!telById(telSel)) telSel = proj.telops[0]?.id || null;
+  const t = telById(telSel), on = shownTel();
+  $('telbox').hidden = $('telform').hidden = !t;
+  $('tels').replaceChildren(...proj.telops.map(o => {
+    const li = document.createElement('li'), b = document.createElement('button'), a = document.createElement('span'); a.textContent = title(o); b.append(a);
+    if (on?.t.id === o.id) { const s = document.createElement('span'); s.className = 'out'; s.textContent = '表示中'; b.append(s); }
+    b.setAttribute('aria-current', o.id === telSel); b.onclick = () => { telSel = o.id; renderTel(); fillTel(); }; b.ondblclick = () => showTelop(o); li.append(b); return li;
+  }));
+  if (!t) return;
+  const mine = on?.t.id === t.id; text($('telgo'), mine ? '消す' : '出す'); $('telgo').className = mine ? 'on' : 'box'; $('telup').hidden = !mine || same(on.t, t);
+}
+function fillTel() {
+  const t = telById(telSel); if (!t) return;
+  for (const el of telIn) { el.value = t[el.dataset.m]; if (el.type === 'range') knob(el); }
+  $('bandbox').hidden = t.look === 'plain';
+  $('at').replaceChildren(...['左上', '上', '右上', '左', '中央', '右', '左下', '下', '右下'].map((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', t.at === i); b.onclick = () => { t.at = i; telChanged(); fillTel(); }; return b; }));
+}
+function telChanged() { renderTel(); save(); }
+$('telform').onsubmit = e => e.preventDefault();
+$('telform').oninput = e => { const el = e.target, t = telById(telSel), k = el.dataset.m; if (!k || !t) return; t[k] = k === 'size' ? +el.value : el.value; if (k === 'size') knob(el); if (k === 'look') $('bandbox').hidden = t.look === 'plain'; telChanged(); };
+function toggleTel() { const t = telById(telSel); if (!t) return; shownTel()?.t.id === t.id ? hideTelop() : showTelop(t); }
+$('telgo').onclick = toggleTel; $('telup').onclick = () => { const s = shownTel(), t = telById(telSel); if (s && t) showTelop(t, s.auto); };
+function addTel(o) { const t = C.telop(uid(), o); proj.telops.push(t); telSel = t.id; telChanged(); fillTel(); $('telform').querySelector('textarea').focus(); }
+$('teladd').onclick = () => addTel({...proj.telops.at(-1), text: '', sub: ''}); // 見た目は直前のものを引き継ぐ
+$('teldup').onclick = () => addTel(telById(telSel));
+function removeTel() {
+  const t = telById(telSel); if (!t) return; if (shownTel()?.t.id === t.id) return toast('表示中のテロップは削除できません');
+  const i = proj.telops.indexOf(t), p = proj; p.telops.splice(i, 1); telSel = (p.telops[i] || p.telops[i - 1])?.id || null; telChanged(); fillTel();
+  toast(`「${title(t)}」を削除しました`, () => { if (proj !== p) return; p.telops.splice(i, 0, t); telSel = t.id; telChanged(); fillTel(); });
+}
+$('teldel').onclick = removeTel;
+const tx = $('telview').getContext('2d', {alpha: false}); let telKey, telArt;
+function paintTel() { // 仕上がりの確認。出力とは別に、直した内容をすぐ映す
+  const t = telById(telSel); if (tab !== 'tel' || !t) return;
+  const v = $('telview'), h = Math.round(640 * stage.height / stage.width); if (v.height !== h) v.height = h;
+  const k = JSON.stringify(t) + h; if (k !== telKey) { telKey = k; telArt = {t}; }
+  tx.fillStyle = '#5a5a5a'; tx.fillRect(0, 0, 640, h); tx.drawImage(plate(telArt, 640, h), 0, 0);
 }
 
 const outs = new Set(), timers = new Set();
@@ -241,7 +322,7 @@ function paint() {
   requestAnimationFrame(paint);
   if (performance.now() - drawn > (outs.size ? 40 : 4)) draw();
   const v = $('view'), vh = Math.round(960 * stage.height / stage.width); if (v.height !== vh) v.height = vh;
-  vx.drawImage(stage, 0, 0, v.width, v.height);
+  vx.drawImage(stage, 0, 0, v.width, v.height); paintTel();
   const l = live, {a, b} = l ? C.span(l.cue) : {a: 0, b: 0}, p = l ? pos(l) : 0, left = l ? Math.max(0, (b - p) / rate(l)) : 0;
   const st = testing ? 'テスト表示中' : black ? '暗転中' : pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
   text($('state'), st); $('state').className = l?.on && !l.held ? 'on' : '';
@@ -259,7 +340,7 @@ function paint() {
 
 const AFTER = {stop: '', hold: '最後の絵で止める', next: '次へ進む', goto: '指定へ飛ぶ'};
 function renderList() {
-  const box = $('list'); const none = !cues().length; $('empty').hidden = !none; box.hidden = $('listbar').hidden = none; document.body.classList.toggle('blank', none);
+  const box = $('list'); const none = !cues().length; $('empty').hidden = !none; box.hidden = $('listbar').hidden = none; document.body.classList.toggle('blank', none && !proj.telops.length);
   box.replaceChildren(...cues().map((c, i) => {
     const li = document.createElement('li'); li.dataset.id = c.id; li.draggable = true;
     const on = live?.cue === c; li.className = [sel === c.id && 'sel', on && 'live', nextId === c.id && 'nx'].filter(Boolean).join(' ');
@@ -289,6 +370,7 @@ function inspect(fresh = true) {
   const c = byId(sel); $('none').hidden = !!c; $('form').hidden = !c; if (!c) { peek.removeAttribute('src'); return; }
   for (const el of $('form').querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(c.type);
   const gt = $('gotobox').querySelector('select'); gt.replaceChildren(new Option('選んでください', ''), ...cues().map((x, i) => new Option(`${i + 1} ${x.name}`, x.id))); $('gotobox').hidden = c.end !== 'goto';
+  const ts = $('form').querySelector('[data-k=telop]'); ts.replaceChildren(new Option('出さない', ''), ...proj.telops.map(t => new Option(title(t), t.id)));
   for (const el of inputs) {
     const v = c[el.dataset.k]; if (el === document.activeElement && !fresh) continue;
     if (el.type === 'checkbox') el.checked = v; else if (el.dataset.t === 'time') el.value = v == null ? '' : C.time(v);
@@ -428,7 +510,7 @@ async function flush() {
     tx.objectStore('kv').put({proj, handles: keep}, 'last'); await new Promise((r, j) => { tx.oncomplete = r; tx.onabort = tx.onerror = () => j(tx.error); }); }
   catch { if (!warned) { warned = true; toast('この端末に自動保存できません。「保存」でファイルに残してください'); } }
 }
-function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); renderList(); inspect(); }
+function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); shows = []; telSel = null; renderList(); inspect(); renderTel(); fillTel(); }
 function resize() { const [w, h] = proj.size.split('x').map(Number); stage.width = w; stage.height = h; }
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(proj, null, 1)], {type: 'application/json'})); a.download = (proj.name || 'プロジェクト').replace(/[\\/:*?"<>|]/g, '_') + '.cueplayer'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('キューの並びと設定を保存しました。素材のファイルは含まれません'); };
 $('open').onclick = () => { if (live) return toast('再生中は開けません。先に停止してください'); $('pickproj').click(); };
@@ -488,14 +570,14 @@ function onkey(e) {
   if (e.repeat && !k.startsWith('Arrow')) return e.preventDefault(); // 押しっぱなしで二重に進めない
   if (k === ' ') toggle(); else if (k === 'Enter') go(byId(nextId)); else if (k === 'Escape') panic();
   else if ((k === 'ArrowUp' || k === 'ArrowDown') && t.type !== 'range') { const d = k === 'ArrowUp' ? -1 : 1; if (e.altKey) { if (cues()[i + d]) move(sel, d < 0 ? i - 1 : i + 2); } else { const c = cues()[Math.max(0, Math.min(cues().length - 1, i + d))]; if (c) pickCue(c.id, true); } }
-  else if (k === 'l' || k === 'L') unloop(); else if (k === 'b' || k === 'B') blackout(); else if (k === 'Delete' || k === 'Backspace') remove(); else return;
+  else if (k === 'l' || k === 'L') unloop(); else if (k === 'b' || k === 'B') blackout(); else if (k === 't' || k === 'T') toggleTel(); else if (k === 'Delete' || k === 'Backspace') tab === 'tel' ? removeTel() : remove(); else return;
   e.preventDefault();
 }
 document.addEventListener('keydown', onkey);
-addEventListener('beforeunload', e => { if (saveT) flush(); if (live) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (saveT) flush(); if (live || shownTel()) { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('pagehide', () => { for (const w of [...outs, ...timers]) w.close(); });
 
-resize(); showOuts(); renderList(); paint();
+resize(); showOuts(); renderList(); renderTel(); paint();
 db.then(d => new Promise(r => { const q = d.transaction('kv').objectStore('kv').get('last'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); })).then(async s => {
   const p = s && C.clean(s.proj); if (!p || cues().length) return;
   use(p); if (s.handles instanceof Map) s.handles.forEach((h, id) => handles.set(id, h)); await reopen(false);

@@ -18,8 +18,12 @@ const Core = (() => {
   }
 
   const BASE = {name: '', note: '', tag: '', len: 10, dur: 0, in: 0, out: null, start: 'play', end: 'stop', goto: '', loop: 1,
-    fadeIn: 0, fadeOut: 0, xfade: 0, speed: 1, vol: 1, fit: 'contain', scale: 1, x: 0, y: 0, rot: 0, flipX: false, flipY: false, color: '#000000', file: null, thumb: ''};
+    fadeIn: 0, fadeOut: 0, xfade: 0, speed: 1, vol: 1, fit: 'contain', scale: 1, x: 0, y: 0, rot: 0, flipX: false, flipY: false, color: '#000000', file: null, thumb: '', telop: ''};
   const make = (id, type, o = {}) => ({...BASE, id, type, ...o});
+
+  // テロップ。at は画面を3×3に分けた位置(左上0〜右下8)、size は画面の高さに対する文字の大きさ(%)
+  const TELOP = {text: '', sub: '', at: 6, size: 7, look: 'band', font: 'gothic', ink: '#ffffff', band: '#000000'};
+  const telop = (id, o = {}) => ({...TELOP, ...o, id});
 
   // 使う範囲。静止画と単色は len 秒(0 なら次の操作まで出し続ける)
   function span(c) {
@@ -63,7 +67,7 @@ const Core = (() => {
       for (const k in LIM) c[k] = num(r[k], k, c[k]);
       c.loop = Math.round(c.loop);
       for (const k in ONE) if (ONE[k].includes(r[k])) c[k] = r[k];
-      for (const k of ['name', 'note', 'goto']) if (typeof r[k] === 'string') c[k] = r[k].slice(0, 2000);
+      for (const k of ['name', 'note', 'goto', 'telop']) if (typeof r[k] === 'string') c[k] = r[k].slice(0, 2000);
       for (const k of ['flipX', 'flipY']) c[k] = r[k] === true;
       for (const k of ['color', 'tag']) if (/^#[0-9a-f]{6}$/i.test(r[k])) c[k] = r[k];
       if (typeof r.out === 'number' && r.out > c.in) c.out = r.out;
@@ -71,10 +75,23 @@ const Core = (() => {
       if (/^data:image\/(jpeg|png);base64,[\w+/=]+$/.test(r.thumb)) c.thumb = r.thumb;
       cues.push(c);
     }
-    return {kind: 'cue-player', v: 1, name: typeof p.name === 'string' ? p.name.slice(0, 200) : '', size: SIZES.includes(p.size) ? p.size : SIZES[0], cues};
+    const tseen = new Set(), telops = [];
+    for (const r of Array.isArray(p.telops) ? p.telops : []) {
+      if (!r || !/^[\w-]{1,40}$/.test(r.id) || tseen.has(r.id)) continue;
+      tseen.add(r.id);
+      const t = telop(r.id);
+      for (const k of ['text', 'sub']) if (typeof r[k] === 'string') t[k] = r[k].slice(0, 500);
+      for (const k of ['ink', 'band']) if (/^#[0-9a-f]{6}$/i.test(r[k])) t[k] = r[k];
+      if (Number.isInteger(r.at) && r.at >= 0 && r.at < 9) t.at = r.at;
+      if (typeof r.size === 'number' && r.size >= 2 && r.size <= 20) t.size = r.size;
+      if (['band', 'edge', 'plain'].includes(r.look)) t.look = r.look;
+      if (['gothic', 'mincho'].includes(r.font)) t.font = r.font;
+      telops.push(t);
+    }
+    return {kind: 'cue-player', v: 1, name: typeof p.name === 'string' ? p.name.slice(0, 200) : '', size: SIZES.includes(p.size) ? p.size : SIZES[0], cues, telops};
   }
   function load(text) { try { return clean(JSON.parse(text)); } catch { return null; } }
 
-  return {TYPES, SIZES, LIM, isMedia, time, parse, make, span, pass, total, follow, level, fit, clean, load};
+  return {TYPES, SIZES, LIM, isMedia, time, parse, make, telop, span, pass, total, follow, level, fit, clean, load};
 })();
 if (typeof module !== 'undefined') module.exports = Core;
