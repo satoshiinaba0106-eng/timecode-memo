@@ -191,13 +191,8 @@ function draw() {
 }
 
 const outs = new Set(), timers = new Set();
-async function popup(set, title, body) {
-  let where = 'width=960,height=540';
-  try { // 2枚目の画面があれば、そこに開く
-    const d = await window.getScreenDetails?.(), s = d?.screens.find(s => s !== d.currentScreen);
-    if (s) where = `left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`;
-  } catch { /* 許可されなければ手で動かす */ }
-  const w = window.open('', '_blank', 'popup,' + where);
+function popup(set, title, body) {
+  const w = window.open('', '_blank', 'popup,width=960,height=540');
   if (!w) return toast('画面を開けませんでした。ポップアップを許可して、もう一度押してください'), null;
   w.document.write(`<!DOCTYPE html><html lang="ja"><title>${title}</title><style>html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font-family:"Hiragino Sans","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}#hint{position:fixed;inset:auto 0 24px;text-align:center;font-size:16px;text-shadow:0 0 4px #000}:fullscreen{cursor:none}:fullscreen #hint{display:none}</style>${body}<div id="hint">投影する画面へ動かしてから、クリックすると全画面になります</div>`);
   w.document.close();
@@ -205,11 +200,16 @@ async function popup(set, title, body) {
   w.onkeydown = e => { if (!(e.key === 'Escape' && w.document.fullscreenElement)) onkey(e); };
   w.onpagehide = () => { set.delete(w); showOuts(); };
   set.add(w); showOuts(); wake();
+  // 2枚目の画面があれば移す。許可の確認に答えるまで待たせないよう、開いたあとで行う
+  window.getScreenDetails?.().then(d => {
+    const s = d.screens.find(s => s !== d.currentScreen);
+    if (s && !w.closed && !w.document.fullscreenElement) { w.moveTo(s.availLeft, s.availTop); w.resizeTo(s.availWidth, s.availHeight); }
+  }).catch(() => {}); // 許可されなければ手で動かす
   return w;
 }
 function showOuts() { $('outs').textContent = outs.size ? `出力画面 ${outs.size}枚` : '出力画面は開いていません'; }
-$('addout').onclick = async () => {
-  const w = await popup(outs, '出力', '<style>canvas{width:100%;height:100%;object-fit:contain;display:block}</style><canvas></canvas>'); if (!w) return;
+$('addout').onclick = () => {
+  const w = popup(outs, '出力', '<style>canvas{width:100%;height:100%;object-fit:contain;display:block}</style><canvas></canvas>'); if (!w) return;
   const cv = w.document.querySelector('canvas'), x = cv.getContext('2d', {alpha: false});
   (function loop() { // 出力先の画面の更新に合わせて描く
     if (w.closed || !outs.has(w)) return;
