@@ -26,4 +26,11 @@ assert.deepEqual([bad.cues[0].speed, bad.cues[0].vol, bad.cues[0].end, bad.cues[
 // テロップがない古いプロジェクトも読める。不正な値は既定に戻す
 assert.deepEqual(C.clean({kind: 'cue-player', cues: []}).telops, []);
 assert.deepEqual(C.clean({kind: 'cue-player', cues: [], telops: [null, {id: '<'}, {id: 'a', text: 1, at: 9, size: 99, look: 'x', ink: 'red'}, {id: 'a'}]}).telops, [C.telop('a')]);
+// 表計算からの貼り付け
+const tb = C.table('氏名\t会社\t役職\r\n山田 花子\tA社\t部長\r\n\t\t\r\n"佐藤\n""太郎"""\t\t顧問\r\n\tB社\t\r\n');
+assert.deepEqual(tb, [['氏名', '会社', '役職'], ['山田 花子', 'A社', '部長'], ['佐藤\n"太郎"', '', '顧問'], ['', 'B社', '']]);
+assert.deepEqual(C.guess(tb), {head: true, col: 0}); assert.deepEqual(C.guess([['所属', '氏名']]), {head: true, col: 1}); assert.deepEqual(C.guess([['山田', '部長']]), {head: false, col: 0}); assert.deepEqual(C.guess([]), {head: false, col: 0});
+assert.deepEqual(C.lines(tb, true, 0), [{text: '山田 花子', sub: 'A社　部長'}, {text: '佐藤\n"太郎"', sub: '顧問'}]);
+assert.deepEqual(C.lines([['A社', '山田']], false, 1), [{text: '山田', sub: 'A社'}]);
+assert.deepEqual(C.table(''), []); assert.deepEqual(C.table('"閉じない\t"い"う'), [['"閉じない', '"い"う']]);
 console.log('ok player');

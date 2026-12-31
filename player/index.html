@@ -85,7 +85,7 @@ body.drag #listbox{box-shadow:inset 0 0 0 2px #fff;border-radius:10px}
 .tabs{display:flex;gap:4px;margin:-4px 0 14px -10px}.tabs button{color:var(--dim)}.tabs button[aria-selected=true]{color:var(--ink);font-weight:600}
 #telview{display:block;width:100%;border-radius:4px;background:#000}
 .act{display:flex;gap:6px;margin:10px 0 14px}.act button{flex:1;min-height:40px}.act .on{background:var(--live);color:#fff}
-#tels{list-style:none;margin:0 -8px 4px;padding:0}#tels button{display:flex;width:100%;gap:8px;text-align:left;align-items:baseline;min-height:36px;padding:6px 8px}#tels button[aria-current=true]{background:var(--field)}#tels span{overflow:hidden;text-overflow:ellipsis}#tels span:first-child{flex:1}#tels .out{color:var(--livetext);font-size:12px}
+#tels{list-style:none;margin:0 -8px 8px;padding:0;max-height:234px;overflow-y:auto}#tels button{display:flex;width:100%;gap:8px;text-align:left;align-items:baseline;min-height:36px;padding:6px 8px}#tels button[aria-current=true]{background:var(--field)}#tels span{overflow:hidden;text-overflow:ellipsis}#tels span:first-child{flex:1}#tels .out{color:var(--livetext);font-size:12px}
 #at{display:grid;grid-template-columns:repeat(3,26px);gap:3px}#at button{min-height:18px;height:18px;padding:0;border-radius:3px;background:var(--field)}#at button:hover{background:#555}#at button[aria-pressed=true]{background:var(--ink)}
 
 /* 設定 */
@@ -106,6 +106,10 @@ fieldset,#form details{border:0;margin:22px 0 0;padding:0}legend,summary{font-si
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#454545;border-radius:8px;padding:8px 10px 8px 16px;display:flex;gap:12px;align-items:center;max-width:90vw;min-height:48px;box-shadow:0 8px 28px #000a}
 kbd{font:inherit;border-radius:4px;padding:2px 7px;background:var(--field)}
 dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);padding:22px 26px;box-shadow:0 16px 48px #000c}dialog::backdrop{background:#000a}dialog dl{display:grid;grid-template-columns:auto 1fr;gap:10px 20px;margin:18px 0}dialog dd{margin:0}
+#paste{width:min(640px,calc(100vw - 32px))}#paste p{margin:6px 0 14px}#paste textarea{width:100%;height:120px;resize:vertical;white-space:pre;display:block}
+#paste .opt{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:12px}#paste .opt label{display:flex;gap:8px;align-items:center}
+#rows{list-style:none;margin:12px 0 0;padding:4px 14px;max-height:220px;overflow-y:auto;background:var(--bg);border-radius:6px}#rows li{display:grid;grid-template-columns:2fr 3fr;gap:16px;padding:5px 0;align-items:baseline}#rows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#paste .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}#padd{background:var(--ink);color:#1e1e1e;font-weight:600}
 @media (max-width:1180px){#deck{grid-template-columns:minmax(200px,32%) minmax(0,1fr) 150px;gap:20px}.keys .box{min-width:88px}#left{font-size:52px}}
 @media (max-width:900px){body{display:block;overflow:auto;height:auto}#insp{border-radius:0}#list{max-height:60vh}#empty{min-height:240px}header{flex-wrap:wrap}#deck{grid-template-columns:minmax(0,1fr) 150px}#deck>:nth-child(2){grid-column:1/-1;grid-row:2}#list li{grid-template-columns:20px 64px minmax(0,1fr) 62px 44px;gap:10px}.after{display:none}}
 </style>
@@ -149,11 +153,11 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
     <div id="telbox"><canvas id="telview" width="640" height="360" role="img" aria-label="テロップの仕上がり"></canvas>
     <div class="act"><button id="telgo" class="box">出す</button><button id="telup" class="box" hidden>直した内容を反映</button></div></div>
     <ol id="tels"></ol>
-    <button id="teladd" class="box">テロップを追加</button>
+    <div class="pair"><button id="teladd" class="box">テロップを追加</button><button id="telpaste">Excelから追加</button></div>
     <form id="telform">
       <fieldset><legend>文字</legend>
         <label class="f"><span>大きい文字</span><textarea data-m="text" rows="2" placeholder="山田 花子"></textarea></label>
-        <label class="f"><span>小さい文字</span><textarea data-m="sub" rows="1" placeholder="肩書きなど"></textarea></label></fieldset>
+        <label class="f"><span>小さい文字</span><textarea data-m="sub" rows="2" placeholder="肩書きなど"></textarea></label></fieldset>
       <fieldset><legend>見た目</legend>
         <div class="f"><span>位置</span><div id="at"></div></div>
         <label class="f"><span>大きさ</span><input data-m="size" type="range" min="2" max="20" step="0.5"></label>
@@ -200,6 +204,11 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
   </form></div>
 </aside>
 <div id="toast" role="status" hidden><span></span><button hidden>取り消す</button></div>
+<dialog id="paste" aria-labelledby="ptitle"><h2 id="ptitle">Excelからまとめて追加</h2><p class="dim">Excelやスプレッドシートで名前や肩書きの範囲をコピーし、ここに貼り付けてください。1行が1枚になります。</p>
+  <textarea id="ptext" aria-label="貼り付ける表" spellcheck="false" placeholder="山田 花子	株式会社サンプル	代表取締役"></textarea>
+  <div class="opt" id="popt" hidden><label>大きい文字にする列<select id="pcol"></select></label><label><input type="checkbox" id="phead">1行目は見出し</label></div>
+  <ol id="rows" hidden aria-label="追加される内容"></ol>
+  <div class="foot"><button id="pcancel">やめる</button><button id="padd" disabled>追加</button></div></dialog>
 <dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>T</kbd></dt><dd>選んだテロップを出す・消す</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキュー(テロップの欄ではテロップ)を削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
 <input type="file" id="pick" multiple hidden><input type="file" id="pickproj" accept=".cueplayer,.json" hidden>
 <script src="core.js"></script>

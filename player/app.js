@@ -235,16 +235,19 @@ function renderTel() {
   if (!telById(telSel)) telSel = proj.telops[0]?.id || null;
   const t = telById(telSel), on = shownTel();
   $('telbox').hidden = $('telform').hidden = !t;
+  const top = $('tels').scrollTop;
   $('tels').replaceChildren(...proj.telops.map(o => {
     const li = document.createElement('li'), b = document.createElement('button'), a = document.createElement('span'); a.textContent = title(o); b.append(a);
     if (on?.t.id === o.id) { const s = document.createElement('span'); s.className = 'out'; s.textContent = '表示中'; b.append(s); }
     b.setAttribute('aria-current', o.id === telSel); b.onclick = () => { telSel = o.id; renderTel(); fillTel(); }; b.ondblclick = () => showTelop(o); li.append(b); return li;
   }));
+  $('tels').scrollTop = top;
   if (!t) return;
   const mine = on?.t.id === t.id; text($('telgo'), mine ? '消す' : '出す'); $('telgo').className = mine ? 'on' : 'box'; $('telup').hidden = !mine || same(on.t, t);
 }
 function fillTel() {
   const t = telById(telSel); if (!t) return;
+  $('tels').querySelector('[aria-current=true]')?.scrollIntoView({block: 'nearest'});
   for (const el of telIn) { el.value = t[el.dataset.m]; if (el.type === 'range') knob(el); }
   $('bandbox').hidden = t.look === 'plain';
   $('at').replaceChildren(...['左上', '上', '右上', '左', '中央', '右', '左下', '下', '右下'].map((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', t.at === i); b.onclick = () => { t.at = i; telChanged(); fillTel(); }; return b; }));
@@ -256,6 +259,23 @@ function toggleTel() { const t = telById(telSel); if (!t) return; shownTel()?.t.
 $('telgo').onclick = toggleTel; $('telup').onclick = () => { const s = shownTel(), t = telById(telSel); if (s && t) showTelop(t, s.auto); };
 function addTel(o) { const t = C.telop(uid(), o); proj.telops.push(t); telSel = t.id; telChanged(); fillTel(); $('telform').querySelector('textarea').focus(); }
 $('teladd').onclick = () => addTel({...proj.telops.at(-1), text: '', sub: ''}); // 見た目は直前のものを引き継ぐ
+// 表計算からまとめて追加
+let prows = [];
+const plines = () => C.lines(prows, $('phead').checked, +$('pcol').value);
+function showPaste() {
+  const l = plines(); $('rows').hidden = !l.length; $('padd').disabled = !l.length; text($('padd'), l.length ? l.length + '枚を追加' : '追加');
+  $('rows').replaceChildren(...l.map(t => { const li = document.createElement('li'); for (const [s, c] of [[t.text, ''], [t.sub, 'dim']]) { const e = document.createElement('span'); e.textContent = s; e.className = c; li.append(e); } return li; }));
+}
+const colNames = () => { const c = $('pcol'), v = c.value, n = Math.max(0, ...prows.map(r => r.length)), h = $('phead').checked; c.replaceChildren(...Array.from({length: n}, (_, i) => new Option(h && prows[0][i] || `${i + 1}列目`, i))); c.value = v; };
+$('telpaste').onclick = () => { $('ptext').value = ''; $('ptext').oninput(); $('paste').showModal(); $('ptext').focus(); };
+$('ptext').oninput = () => { prows = C.table($('ptext').value); const g = C.guess(prows); $('phead').checked = g.head; colNames(); $('pcol').value = g.col; $('popt').hidden = !prows.length; showPaste(); };
+$('phead').onchange = () => { colNames(); showPaste(); }; $('pcol').onchange = showPaste;
+$('pcancel').onclick = () => $('paste').close();
+$('padd').onclick = () => {
+  const p = proj, look = p.telops.at(-1), made = plines().map(t => C.telop(uid(), {...look, ...t})); if (!made.length) return;
+  p.telops.push(...made); telSel = made[0].id; $('paste').close(); telChanged(); fillTel();
+  toast(`テロップを${made.length}枚追加しました`, () => { if (proj !== p) return; if (made.some(t => shownTel()?.t.id === t.id)) return toast('表示中のテロップがあるため、取り消せません'); p.telops = p.telops.filter(t => !made.includes(t)); telChanged(); fillTel(); });
+};
 $('teldup').onclick = () => addTel(telById(telSel));
 function removeTel() {
   const t = telById(telSel); if (!t) return; if (shownTel()?.t.id === t.id) return toast('表示中のテロップは削除できません');
@@ -554,14 +574,15 @@ const unloop = () => { if (live) { live.more = 0; stock(); } }; $('unloop').oncl
 const blackout = () => { black = !black; $('black').setAttribute('aria-pressed', black); }; $('black').onclick = blackout;
 $('test').onclick = $('testoff').onclick = () => { testing = !testing; $('test').setAttribute('aria-pressed', testing); $('testoff').hidden = !testing; };
 $('menu').onclick = e => { if (e.target.closest('button')) $('menu').hidePopover(); };
+for (const d of document.querySelectorAll('dialog')) d.onclose = () => document.activeElement?.blur(); // 開いたボタンに戻ったフォーカスを外し、Space を再生に使えるようにする
 $('help').onclick = () => $('keys').showModal();
 $('seek').oninput = e => { seeking = true; const {a, b} = live ? C.span(live.cue) : {}; if (live) seek(a + (b - a) * e.target.value); }; $('seek').onchange = () => seeking = false;
 knob($('master'));
 $('master').oninput = e => { knob(e.target); audio(); master.gain.setTargetAtTime(+e.target.value, ac.currentTime, .01); };
 // マウスで押したボタンにフォーカスを残さない(次の Space がそのボタンを押してしまうため)
-document.addEventListener('click', e => { if (e.detail && e.target.closest('button,input[type=range],input[type=checkbox]')) document.activeElement.blur(); });
+document.addEventListener('click', e => { const b = e.target.closest('button,input[type=range],input[type=checkbox]'); if (e.detail && b === document.activeElement) b?.blur(); }); // 押した結果として移った入力欄のフォーカスは残す
 function onkey(e) {
-  if (e.isComposing || $('keys').open || $('menu').matches(':popover-open')) return; // Esc で閉じるだけにし、送出は止めない
+  if (e.isComposing || document.querySelector('dialog[open]') || $('menu').matches(':popover-open')) return; // Esc で閉じるだけにし、送出は止めない
   const t = e.target, typing = t.matches?.('input:not([type=range],[type=checkbox]),textarea,select');
   if (typing) { if (e.key === 'Escape') t.blur(); return; }
   if (e.metaKey || e.ctrlKey) return;

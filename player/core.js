@@ -25,6 +25,25 @@ const Core = (() => {
   const TELOP = {text: '', sub: '', at: 6, size: 7, look: 'band', font: 'gothic', ink: '#ffffff', band: '#000000'};
   const telop = (id, o = {}) => ({...TELOP, ...o, id});
 
+  // 表計算から貼り付けた文字 -> 行と列。改行を含むセルは "..." で囲まれて届く。空の行は除く
+  function table(text) {
+    const rows = [[]], s = String(text).replace(/\r\n?/g, '\n');
+    for (let i = 0; i <= s.length;) {
+      const q = /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(s.slice(i)), cell = q ? q[0] : /^[^\t\n]*/.exec(s.slice(i))[0];
+      rows.at(-1).push((q ? q[1].replaceAll('""', '"') : cell).trim());
+      i += cell.length; if (s[i] === '\n') rows.push([]); i++;
+    }
+    return rows.filter(r => r.some(Boolean));
+  }
+  // 見出しの行があるか、どの列が名前かの見当
+  const NAME = /^(お?名前|氏名|登壇者名?|講師名?|出演者名?|発表者名?|name)$/i, HEAD = /^(ふりがな|フリガナ|よみ|読み|肩書き?|役職|所属|所属先|会社名?|部署名?|団体名?|組織名?|no\.?|番号|title|company)$/i;
+  function guess(rows) {
+    const r = rows[0] || [], n = r.findIndex(c => NAME.test(c));
+    return {head: n >= 0 || r.some(c => HEAD.test(c)), col: Math.max(0, n)};
+  }
+  // main の列を大きい文字、残りの列を小さい文字にする
+  const lines = (rows, head, main) => rows.slice(head ? 1 : 0).map(r => ({text: (r[main] || '').slice(0, 500), sub: r.filter((c, i) => c && i !== main).join('　').slice(0, 500)})).filter(t => t.text);
+
   // 使う範囲。静止画と単色は len 秒(0 なら次の操作まで出し続ける)
   function span(c) {
     if (!isMedia(c)) return {a: 0, b: c.len || Infinity};
@@ -92,6 +111,6 @@ const Core = (() => {
   }
   function load(text) { try { return clean(JSON.parse(text)); } catch { return null; } }
 
-  return {TYPES, SIZES, LIM, isMedia, time, parse, make, telop, span, pass, total, follow, level, fit, clean, load};
+  return {TYPES, SIZES, LIM, isMedia, time, parse, make, telop, table, guess, lines, span, pass, total, follow, level, fit, clean, load};
 })();
 if (typeof module !== 'undefined') module.exports = Core;
