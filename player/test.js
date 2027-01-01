@@ -37,4 +37,11 @@ assert.deepEqual(C.guess(tb), {head: true, col: 0}); assert.deepEqual(C.guess([[
 assert.deepEqual(C.lines(tb, true, 0), [{text: '山田 花子', sub: 'A社　部長'}, {text: '佐藤\n"太郎"', sub: '顧問'}]);
 assert.deepEqual(C.lines([['A社', '山田']], false, 1), [{text: '山田', sub: 'A社'}]);
 assert.deepEqual(C.table(''), []); assert.deepEqual(C.table('"閉じない\t"い"う'), [['"閉じない', '"い"う']]);
+// 変換の下調べと区切り
+const V = require('./convert.js'), L = (v, d = '00:01:00.50') => `Input #0, mov,mp4, from 'x':\n  Duration: ${d}, start: 0.0\n  Stream #0:0[0x1]: Video: ${v}\n  Stream #0:1: Audio: aac`;
+assert.deepEqual(V.inspect(L('prores (HQ) (apch / 0x6), yuv422p10le(progressive), 1920x1080, 29.97 fps, 29.97 tbr, 30k tbn')), {dur: 60.5, video: true, audio: true, fps: [30000, 1001], seek: true, copy: false});
+assert.deepEqual(V.inspect(L('h264 (High), yuv420p(tv, bt709, progressive), 1920x1080, 30 fps, 30 tbr')).fps, [30, 1]); assert.equal(V.inspect(L('h264 (High), yuv420p(tv, progressive), 25 fps')).copy, true);
+assert.equal(V.inspect(L('h264 (High), yuv420p(tv, top first), 25 fps')).copy, false); assert.equal(V.inspect(L('h264 (High 10), yuv420p10le(tv), 25 fps')).copy, false);
+assert.deepEqual(V.inspect(L('wmv2, yuv420p, 1k tbr', 'N/A')), {dur: 0, video: true, audio: true, fps: [30, 1], seek: true, copy: false}); assert.equal(V.inspect('Stream #0:0: Audio: mp3').video, false); assert.equal(V.inspect('Input #0, mpeg, from').seek, false);
+for (const [d, f, n] of [[61.3, [30000, 1001], 3], [0.01, [25, 1], 6], [3600, [60, 1], 6]]) { let at = 0; for (const [s, c] of V.split(d, f, n)) { assert.equal(s, at); assert(c > 0); at += c; } assert.equal(at, Math.ceil(d * f[0] / f[1] - 1e-6)); }
 console.log('ok player');

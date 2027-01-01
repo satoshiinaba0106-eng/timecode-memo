@@ -419,8 +419,9 @@ function renderList() {
     const add = (cls, s) => { const d = document.createElement('div'); d.className = cls; if (s != null) d.textContent = s; li.append(d); return d; };
     add('fill'); add('no', i + 1);
     picture(add('th'), c);
+    const cv = conv?.now === c.id ? convText() : '';
     const m = add(''), nm = document.createElement('div'), sb = document.createElement('div'), bad = errs.get(c.id) || (c.type !== 'color' && !urls.has(c.id) && 'ファイルが見つかりません');
-    nm.className = 'nm'; nm.textContent = c.name; if (c.tag) { const d = document.createElement('i'); d.style.setProperty('--c', c.tag); nm.prepend(d); } sb.className = 'sub dim' + (bad ? ' bad' : ''); sb.textContent = bad || c.note; m.append(nm); if (sb.textContent) m.append(sb);
+    nm.className = 'nm'; nm.textContent = c.name; if (c.tag) { const d = document.createElement('i'); d.style.setProperty('--c', c.tag); nm.prepend(d); } sb.className = 'sub dim' + (bad && !cv ? ' bad' : ''); sb.textContent = cv || bad || c.note; m.append(nm); if (sb.textContent) m.append(sb);
     const g = cues().findIndex(x => x.id === c.goto);
     add('dim after', [c.loop === 0 ? 'ループ' : c.loop > 1 ? c.loop + '回' : '', c.end === 'goto' && g >= 0 ? `${g + 1}へ飛ぶ` : AFTER[c.end]].filter(Boolean).join('、'));
     add('ln', isFinite(C.pass(c)) ? C.time(C.pass(c)) : C.isMedia(c) ? '--' : '無期限'); add('bd', on ? '再生中' : nextId === c.id ? '次' : '');
@@ -431,6 +432,7 @@ function renderList() {
   const lost = cues().filter(c => c.type !== 'color' && !urls.has(c.id));
   $('relink').hidden = !lost.length; text($('lost'), `${lost.length}件の素材を読み込めていません。`); $('grant').hidden = !lost.some(c => handles.has(c.id));
   if (!byId(nextId)) nextId = null;
+  showConv();
 }
 function pickCue(id, scroll) { sel = nextId = id; renderList(); inspect(); stock(); if (scroll) $('list').querySelector('.sel')?.scrollIntoView({block: 'nearest'}); }
 
@@ -510,7 +512,7 @@ async function wave(c) {
 }
 
 // ---- 素材を足す ----
-const EXT = {video: /\.(mp4|m4v|mov|webm|mkv|ogv)$/i, audio: /\.(mp3|wav|m4a|aac|flac|ogg|opus|aif|aiff)$/i, image: /\.(jpe?g|png|gif|webp|avif|svg|bmp)$/i};
+const EXT = {video: /\.(mp4|m4v|mov|webm|mkv|ogv|avi|wmv|asf|mpe?g|m2v|vob|ts|mts|m2ts|mxf|flv|3gp|dv)$/i, audio: /\.(mp3|wav|m4a|aac|flac|ogg|opus|aif|aiff|wma|ac3|amr|caf)$/i, image: /\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?|tga)$/i};
 const kind = f => Object.keys(EXT).find(k => EXT[k].test(f.name)) || Object.keys(EXT).find(k => f.type.startsWith(k + '/'));
 function attach(c, file, handle) {
   forget(c.id); if (urls.has(c.id) && live?.cue !== c) URL.revokeObjectURL(urls.get(c.id));
@@ -571,6 +573,55 @@ async function reopen(ask) {
 }
 $('grant').onclick = () => reopen(true);
 
+// ---- 変換。使えない素材を MP4 などにし、選んだフォルダに保存してキューを差し替える ----
+let conv = null; const convBad = new Set(); // convBad: 変換してもだめだったもの
+const convList = () => cues().filter(c => errs.has(c.id) && files.has(c.id) && !convBad.has(c.id));
+function convText() {
+  const s = (performance.now() - conv.t0) / 1000, rest = conv.p > .03 && s > 3 ? s / conv.p * (1 - conv.p) : 0;
+  return conv.p == null ? '変換エンジンを準備中(初回だけ約32MBをダウンロード)' : `変換中 ${Math.floor(conv.p * 100)}%` + (rest ? `、あと約${rest > 90 ? Math.round(rest / 60) + '分' : Math.max(1, Math.round(rest)) + '秒'}` : '');
+}
+function showConv() {
+  const l = convList(); $('conv').hidden = !conv && !l.length; $('convgo').hidden = !!conv; $('convstop').hidden = $('convbar').hidden = !conv;
+  text($('convmsg'), conv ? `${conv.i + 1} / ${conv.n}件目 ${convText()}` : `${l.length}件はそのままでは再生できません。MP4などに変換すると使えます。`); if (conv) $('convbar').value = conv.p || 0;
+  const r = conv && $('list').querySelector(`[data-id="${conv.now}"] .sub`); if (r) text(r, convText());
+}
+const engineStore = {get: async () => { const d = await db; return new Promise((r, j) => { const q = d.transaction('kv').objectStore('kv').get('engine-0.12.10'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); }); }, put: async v => { (await db).transaction('kv', 'readwrite').objectStore('kv').put(v, 'engine-0.12.10'); }};
+async function freeName(dir, base, ext) { // すでにあるファイルには上書きしない
+  for (let i = 1; ; i++) { const n = `${base}${i > 1 ? '-' + i : ''}.${ext}`; try { await dir.getFileHandle(n); } catch (e) { if (e.name === 'NotFoundError') return n; if (e.name !== 'TypeMismatchError') throw e; } }
+}
+async function convertOne(c, dir, signal, encode) {
+  const ext = Convert.OUT[c.type], base = c.file.name.replace(/\.[^.]+$/, ''), name = dir ? await freeName(dir, base, ext) : `${base}.${ext}`; let h, w, blob = new Blob([]);
+  if (dir) { h = await dir.getFileHandle(name, {create: true}); w = await h.createWritable(); }
+  try {
+    await Convert.run({file: files.get(c.id), type: c.type, store: engineStore, signal, encode, on: p => { conv.p = p; },
+      write: async (at, data) => { if (w) await w.write({type: 'write', position: at, data}); else blob = new Blob([blob.slice(0, at), data, blob.slice(at + data.length)]); }});
+    signal.throwIfAborted(); await w?.close();
+  } catch (e) { await w?.abort().catch(() => {}); await dir?.removeEntry(name).catch(() => {}); throw e; }
+  const type = {mp4: 'video/mp4', m4a: 'audio/mp4', png: 'image/png'}[ext], got = h ? await h.getFile() : new File([blob], name, {type}), t = {...c, dur: 0, thumb: ''};
+  // 差し替える前に、本当に再生できるか確かめる
+  const id = t.id = 'try' + uid(); urls.set(id, URL.createObjectURL(got)); await probe(t); URL.revokeObjectURL(urls.get(id)); urls.delete(id);
+  if (errs.delete(id)) { await dir?.removeEntry(name).catch(() => {}); if (!encode && c.type === 'video') return convertOne(c, dir, signal, true); throw Error('変換後も再生できません'); }
+  if (!byId(c.id)) return;
+  attach(c, got, h); if (!h) handles.delete(c.id); c.file = {name: got.name, size: got.size}; c.dur = t.dur; c.thumb = t.thumb;
+  if (!h) { const a = document.createElement('a'); a.href = URL.createObjectURL(got); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+}
+async function convertAll() {
+  const l = convList(); if (conv || !l.length) return; if (live) return toast('再生中は映像が乱れるおそれがあるため、停止してから変換してください');
+  let dir = null; if (window.showDirectoryPicker) try { dir = await showDirectoryPicker({id: 'convert', mode: 'readwrite'}); } catch (e) { if (e.name !== 'AbortError') toast('保存先のフォルダを開けませんでした'); return; }
+  const ab = new AbortController(), p = proj; let ok = 0, err = ''; conv = {ab, n: l.length, i: 0, p: null, t0: 0}; wake();
+  const tick = setInterval(showConv, 300);
+  for (const [i, c] of l.entries()) {
+    if (proj !== p || ab.signal.aborted) break; if (!byId(c.id)) continue;
+    Object.assign(conv, {i, now: c.id, p: i ? 0 : null, t0: performance.now()}); renderList();
+    try { await convertOne(c, dir, ab.signal, false); ok++; }
+    catch (e) { if (ab.signal.aborted) break; console.warn('変換できません:', c.file.name, e); err = e.message; if (/エンジンを取得/.test(err) || e.name === 'QuotaExceededError') break; convBad.add(c.id); errs.set(c.id, 'この素材は変換もできませんでした'); }
+  }
+  clearInterval(tick); const stopped = ab.signal.aborted; conv = null; if (proj !== p) return renderList();
+  renderList(); inspect(); stock(); save();
+  toast(stopped ? `変換を中止しました${ok ? `(${ok}件は完了)` : ''}` : /エンジンを取得/.test(err) ? err : ok === l.length ? `${ok}件を変換しました` : `${l.length}件のうち${ok}件を変換しました。残りは変換できませんでした`);
+}
+$('convgo').onclick = convertAll; $('convstop').onclick = () => conv?.ab.abort();
+
 // ---- 保存。この端末には自動、ほかへ持ち出すときはファイル ----
 const db = new Promise((res, rej) => { const r = indexedDB.open('cue-player', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 db.catch(() => {});
@@ -582,7 +633,7 @@ async function flush() {
     tx.objectStore('kv').put({proj, handles: keep}, 'last'); await new Promise((r, j) => { tx.oncomplete = r; tx.onabort = tx.onerror = () => j(tx.error); }); }
   catch { if (!warned) { warned = true; toast('この端末に自動保存できません。「保存」でファイルに残してください'); } }
 }
-function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); shows = []; telSel = null; showRepeat(); renderList(); inspect(); renderTel(); fillTel(); }
+function use(p) { conv?.ab.abort(); convBad.clear(); stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); shows = []; telSel = null; showRepeat(); renderList(); inspect(); renderTel(); fillTel(); }
 function resize() { const [w, h] = proj.size.split('x').map(Number); stage.width = w; stage.height = h; }
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(proj, null, 1)], {type: 'application/json'})); a.download = (proj.name || 'プロジェクト').replace(/[\\/:*?"<>|]/g, '_') + '.cueplayer'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('キューの並びと設定を保存しました。素材のファイルは含まれません'); };
 $('open').onclick = () => { if (live) return toast('再生中は開けません。先に停止してください'); $('pickproj').click(); };
@@ -597,7 +648,7 @@ $('size').replaceChildren(...C.SIZES.map(s => new Option(s.replace('x', ' × '),
 // ---- 並べ替えと削除 ----
 function move(id, to) { const from = cues().findIndex(c => c.id === id); if (from < 0) return; const [c] = cues().splice(from, 1); cues().splice(to > from ? to - 1 : to, 0, c); changed(); }
 function remove() {
-  const c = byId(sel); if (!c) return; if (live?.cue === c || pending === c.id) return toast('再生中のキューは削除できません');
+  const c = byId(sel); if (!c) return; if (live?.cue === c || pending === c.id) return toast('再生中のキューは削除できません'); if (conv?.now === c.id) return toast('変換中のキューは削除できません。先に中止してください');
   const i = cues().indexOf(c); cues().splice(i, 1); forget(c.id); const n = cues()[i] || cues()[i - 1]; if (nextId === c.id) nextId = n?.id || null; sel = n?.id || null; renderList(); inspect(); stock(); save();
   toast(`「${c.name}」を削除しました`, () => { cues().splice(i, 0, c); pickCue(c.id, true); save(); });
 }
@@ -648,7 +699,7 @@ function onkey(e) {
   e.preventDefault();
 }
 document.addEventListener('keydown', onkey);
-addEventListener('beforeunload', e => { if (saveT) flush(); if (live || shownTel()) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (saveT) flush(); if (live || conv || shownTel()) { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('pagehide', () => { for (const w of [...outs, ...timers]) w.close(); });
 
 resize(); showOuts(); renderList(); renderTel(); paint();

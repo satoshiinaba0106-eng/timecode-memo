@@ -79,7 +79,7 @@ header #title{background:none;width:280px;font-weight:600}header #title:hover,he
 #empty{flex:1;margin:0 20px 20px;border-radius:10px;background:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px}
 #empty p{margin:0;font-size:16px}
 body.drag #listbox{box-shadow:inset 0 0 0 2px #fff;border-radius:10px}
-#relink{margin:0 20px 10px;padding:6px 6px 6px 14px;background:var(--field);border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}#lost{flex:1}
+.note{margin:0 20px 10px;padding:6px 6px 6px 14px;background:var(--field);border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}#lost,#convmsg{flex:1}#conv{position:relative;overflow:hidden}#conv button.box{background:#454545}#convbar{position:absolute;inset:auto 0 0;width:100%;height:3px;appearance:none;border:0;background:none}#convbar::-webkit-progress-bar{background:none}#convbar::-webkit-progress-value{background:var(--ink)}#convbar::-moz-progress-bar{background:var(--ink)}
 
 /* テロップ */
 .tabs{display:flex;gap:4px;margin:-4px 0 14px -10px}.tabs button{color:var(--dim)}.tabs button[aria-selected=true]{color:var(--ink);font-weight:600}
@@ -146,7 +146,8 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
 </section>
 <section id="listbox" aria-label="キュー一覧">
   <div class="bar" id="listbar"><h2>キュー</h2><span id="sum" class="dim"></span><span class="sp"></span><button id="rone" class="rep" aria-pressed="false" title="いま出ているキューを繰り返す">シングルリピート</button><button id="rall" class="rep" aria-pressed="false" title="最後まで行ったら先頭に戻る">オールリピート</button><span class="gap"></span><button id="addcolor">単色を追加</button><button id="addfile">ファイルを追加</button></div>
-  <div id="relink" hidden><span id="lost"></span><button id="grant">読み込みを許可</button><button id="find">ファイルを選び直す</button></div>
+  <div id="relink" class="note" hidden><span id="lost"></span><button id="grant">読み込みを許可</button><button id="find">ファイルを選び直す</button></div>
+  <div id="conv" class="note" hidden><span id="convmsg" role="status"></span><button id="convgo" class="box">変換して使う</button><button id="convstop" hidden>中止</button><progress id="convbar" max="1" hidden></progress></div>
   <div id="empty"><p>動画・静止画・音声を、ここにドラッグ</p><button id="first" class="box">ファイルを選ぶ</button></div>
   <ol id="list"></ol>
 </section>
@@ -221,6 +222,7 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
 <dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>R</kbd></dt><dd>リピートを切り替える(シングル、オール、なし)</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>T</kbd></dt><dd>選んだテロップを出す・消す</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキュー(テロップの欄ではテロップ)を削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
 <input type="file" id="pick" multiple hidden><input type="file" id="pickproj" accept=".cueplayer,.json" hidden>
 <script src="core.js"></script>
+<script src="convert.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
