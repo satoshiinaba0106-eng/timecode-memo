@@ -244,6 +244,7 @@ function renderTel() {
   $('tels').scrollTop = top;
   if (!t) return;
   const mine = on?.t.id === t.id; text($('telgo'), mine ? '消す' : '出す'); $('telgo').className = mine ? 'on' : 'box'; $('telup').hidden = !mine || same(on.t, t);
+  $('telall').hidden = proj.telops.length < 2; $('telall').disabled = proj.telops.every(o => same(look(o), look(t)));
 }
 function fillTel() {
   const t = telById(telSel); if (!t) return;
@@ -275,6 +276,14 @@ $('padd').onclick = () => {
   const p = proj, look = p.telops.at(-1), made = plines().map(t => C.telop(uid(), {...look, ...t})); if (!made.length) return;
   p.telops.push(...made); telSel = made[0].id; $('paste').close(); telChanged(); fillTel();
   toast(`テロップを${made.length}枚追加しました`, () => { if (proj !== p) return; if (made.some(t => shownTel()?.t.id === t.id)) return toast('表示中のテロップがあるため、取り消せません'); p.telops = p.telops.filter(t => !made.includes(t)); telChanged(); fillTel(); });
+};
+// 見た目だけを全部にそろえる。文字は変えず、表示中のものは「反映」を押すまでそのまま
+const LOOK = ['at', 'size', 'look', 'font', 'ink', 'band'], look = t => Object.fromEntries(LOOK.map(k => [k, t[k]]));
+$('telall').onclick = () => {
+  const p = proj, l = look(telById(telSel)), old = p.telops.filter(t => !same(look(t), l)).map(t => [t, look(t)]);
+  for (const [t] of old) Object.assign(t, l);
+  telChanged(); const on = shownTel(), wait = on && old.some(([t]) => t.id === on.t.id);
+  toast(`ほかの${old.length}枚を同じ見た目にしました${wait ? '。表示中の1枚は、選んで「直した内容を反映」を押すと変わります' : ''}`, () => { if (proj !== p) return; for (const [t, o] of old) Object.assign(t, o); telChanged(); fillTel(); });
 };
 $('teldup').onclick = () => addTel(telById(telSel));
 function removeTel() {
