@@ -345,21 +345,22 @@ function paintTel() { // 仕上がりの確認。出力とは別に、直した�
 
 const outs = new Set(), timers = new Set();
 function popup(set, title, body) {
-  const w = window.open('', '_blank', 'popup,width=960,height=540');
+  const name = 'out' + uid(), w = window.open('', name, 'popup,width=960,height=540');
   if (!w) return toast('画面を開けませんでした。ポップアップを許可して、もう一度押してください'), null;
-  w.document.write(`<!DOCTYPE html><html lang="ja"><title>${title}</title><style>html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font-family:"Hiragino Sans","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}#hint{position:fixed;inset:auto 0 24px;text-align:center;font-size:16px;text-shadow:0 0 4px #000}:fullscreen{cursor:none}:fullscreen #hint{display:none}</style>${body}<div id="hint">投影する画面へ動かしてから、クリックすると全画面になります</div>`);
-  w.document.close();
+  w.document.write(`<!DOCTYPE html><html lang="ja"><title>${title}</title><style>html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font-family:"Hiragino Sans","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}#hint{position:fixed;inset:auto 0 24px;text-align:center;font-size:16px;text-shadow:0 0 4px #000}:fullscreen,.full{cursor:none}:fullscreen #hint,.full #hint{display:none}</style>${body}<div id="hint">投影する画面へ動かしてから、クリックすると全画面になります</div>`);
+  w.document.close(); w.cueName = name;
   w.onclick = () => w.document.fullscreenElement || w.document.documentElement.requestFullscreen();
   w.onkeydown = e => { if (!(e.key === 'Escape' && w.document.fullscreenElement)) onkey(e); };
   w.onpagehide = () => { set.delete(w); showOuts(); };
   set.add(w); showOuts(); wake();
   // 2枚目の画面があれば移す。許可の確認に答えるまで待たせないよう、開いたあとで行う
-  window.getScreenDetails?.().then(d => {
+  if (!window.desktop) window.getScreenDetails?.().then(d => {
     const s = d.screens.find(s => s !== d.currentScreen);
     if (s && !w.closed && !w.document.fullscreenElement) { w.moveTo(s.availLeft, s.availTop); w.resizeTo(s.availWidth, s.availHeight); }
   }).catch(() => {}); // 許可されなければ手で動かす
   return w;
 }
+window.desktop?.onFull((name, v) => { for (const w of [...outs, ...timers]) if (w.cueName === name) w.document.documentElement.classList.toggle('full', v); }); // デスクトップ版が自動で全画面にしたとき
 function showOuts() { $('addout').textContent = outs.size ? `出力画面を追加(${outs.size}枚表示中)` : '出力画面を開く'; }
 $('addout').onclick = () => {
   const w = popup(outs, '出力', '<style>canvas{width:100%;height:100%;object-fit:contain;display:block}</style><canvas></canvas>'); if (!w) return;
@@ -578,7 +579,7 @@ let conv = null; const convBad = new Set(); // convBad: 変換してもだめだ
 const convList = () => cues().filter(c => errs.has(c.id) && files.has(c.id) && !convBad.has(c.id));
 function convText() {
   const s = (performance.now() - conv.t0) / 1000, rest = conv.p > .03 && s > 3 ? s / conv.p * (1 - conv.p) : 0;
-  return conv.p == null ? '変換エンジンを準備中(初回だけ約32MBをダウンロード)' : `変換中 ${Math.floor(conv.p * 100)}%` + (rest ? `、あと約${rest > 90 ? Math.round(rest / 60) + '分' : Math.max(1, Math.round(rest)) + '秒'}` : '');
+  return conv.p == null ? window.desktop ? '変換の準備中' : '変換エンジンを準備中(初回だけ約32MBをダウンロード)' : `変換中 ${Math.floor(conv.p * 100)}%` + (rest ? `、あと約${rest > 90 ? Math.round(rest / 60) + '分' : Math.max(1, Math.round(rest)) + '秒'}` : '');
 }
 function showConv() {
   const l = convList(); $('conv').hidden = !conv && !l.length; $('convgo').hidden = !!conv; $('convstop').hidden = $('convbar').hidden = !conv;
@@ -589,11 +590,16 @@ const engineStore = {get: async () => { const d = await db; return new Promise((
 async function freeName(dir, base, ext) { // すでにあるファイルには上書きしない
   for (let i = 1; ; i++) { const n = `${base}${i > 1 ? '-' + i : ''}.${ext}`; try { await dir.getFileHandle(n); } catch (e) { if (e.name === 'NotFoundError') return n; if (e.name !== 'TypeMismatchError') throw e; } }
 }
+async function nativeRun({file, type, encode, on, write, signal}) { // デスクトップ版は同梱の ffmpeg を使う
+  const j = desktop.convert(file, type, encode, on), stop = () => desktop.end(j.id); signal.addEventListener('abort', stop);
+  try { const size = await j.done; for (let at = 0; at < size;) { signal.throwIfAborted(); const d = await desktop.read(j.id, at); if (!d.length) throw Error('変換結果を読み取れませんでした'); await write(at, d); at += d.length; } }
+  finally { signal.removeEventListener('abort', stop); await stop(); }
+}
 async function convertOne(c, dir, signal, encode) {
   const ext = Convert.OUT[c.type], base = c.file.name.replace(/\.[^.]+$/, ''), name = dir ? await freeName(dir, base, ext) : `${base}.${ext}`; let h, w, blob = new Blob([]);
   if (dir) { h = await dir.getFileHandle(name, {create: true}); w = await h.createWritable(); }
   try {
-    await Convert.run({file: files.get(c.id), type: c.type, store: engineStore, signal, encode, on: p => { conv.p = p; },
+    await (window.desktop ? nativeRun : Convert.run)({file: files.get(c.id), type: c.type, store: engineStore, signal, encode, on: p => { conv.p = p; },
       write: async (at, data) => { if (w) await w.write({type: 'write', position: at, data}); else blob = new Blob([blob.slice(0, at), data, blob.slice(at + data.length)]); }});
     signal.throwIfAborted(); await w?.close();
   } catch (e) { await w?.abort().catch(() => {}); await dir?.removeEntry(name).catch(() => {}); throw e; }
@@ -638,10 +644,13 @@ function resize() { const [w, h] = proj.size.split('x').map(Number); stage.width
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(proj, null, 1)], {type: 'application/json'})); a.download = (proj.name || 'プロジェクト').replace(/[\\/:*?"<>|]/g, '_') + '.cueplayer'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('キューの並びと設定を保存しました。素材のファイルは含まれません'); };
 $('open').onclick = () => { if (live) return toast('再生中は開けません。先に停止してください'); $('pickproj').click(); };
 $('pickproj').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const p = C.load(await f.text()); if (!p) return toast('このファイルはプロジェクトとして読めません');
-  const old = proj, h = new Map(handles), fl = new Map(files); use(p); save();
-  toast(`「${p.name || f.name}」を開きました`, () => { use(old); h.forEach((v, k) => handles.set(k, v)); for (const c of cues()) if (fl.has(c.id)) attach(c, fl.get(c.id)); renderList(); inspect(); save(); });
+  const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f.name, await f.text());
 };
+function openProject(name, body) {
+  if (live) return toast('再生中は開けません。先に停止してください'); const p = C.load(body); if (!p) return toast('このファイルはプロジェクトとして読めません');
+  const old = proj, h = new Map(handles), fl = new Map(files); use(p); save();
+  toast(`「${p.name || name}」を開きました`, () => { use(old); h.forEach((v, k) => handles.set(k, v)); for (const c of cues()) if (fl.has(c.id)) attach(c, fl.get(c.id)); renderList(); inspect(); save(); });
+}
 $('title').oninput = e => { proj.name = e.target.value; save(); };
 $('size').replaceChildren(...C.SIZES.map(s => new Option(s.replace('x', ' × '), s))); $('size').onchange = e => { proj.size = e.target.value; resize(); save(); };
 
@@ -706,4 +715,4 @@ resize(); showOuts(); renderList(); renderTel(); paint();
 db.then(d => new Promise(r => { const q = d.transaction('kv').objectStore('kv').get('last'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); })).then(async s => {
   const p = s && C.clean(s.proj); if (!p || cues().length) return;
   use(p); if (s.handles instanceof Map) s.handles.forEach((h, id) => handles.set(id, h)); await reopen(false);
-}).catch(() => {});
+}).catch(() => {}).finally(() => window.desktop?.onProject(openProject));

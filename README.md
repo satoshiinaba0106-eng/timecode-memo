@@ -23,6 +23,13 @@
 - テロップは映像の上に重ねる別の層。手で出し消しするほか、キューに結び付けて自動で出せる。Excelの表を貼り付けて、まとめて作れる。動きは8種類のプリセットから選ぶ
 - リピートはシングル(いまのキュー)とオール(最後まで行ったら先頭へ。読めない素材は飛ばす)
 - 再生できるのはブラウザが対応する形式(MP4のH.264、WebMなど)。それ以外(ProRes、WMV、AVI など)は「変換して使う」で MP4 にする。エンジン(ffmpeg の wasm 版、GPL)は同梱せず、初回だけ jsDelivr / unpkg から取得し、`convert.js` のハッシュと照合する
+
+### キュープレーヤーのアプリ版(Mac / Windows)
+
+`player/desktop/` が Electron 版。画面はブラウザ版と同じファイルを使う。`player/` を変えてプッシュすると GitHub Actions(`cue-player-app.yml`)が Mac と Windows の実機でテストし、インストーラーを作って実行結果の Artifacts に置く。手元では `cd player/desktop && npm ci && npm start`。
+
+- 署名の証明書がないため、初回の起動時に警告が出る。Developer ID などを用意したら `build.js` の `mac.identity` を変える
+- ffmpeg(GPL v3)を別プログラムとして同梱する。ライセンスと入手元はアプリ内の `ffmpeg` フォルダにある
 - `core.js` が計算(`test.js` で確認)、`app.js` が送出と画面
 
 ## フォント
