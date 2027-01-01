@@ -22,7 +22,9 @@ const Core = (() => {
   const make = (id, type, o = {}) => ({...BASE, id, type, ...o});
 
   // テロップ。at は画面を3×3に分けた位置(左上0〜右下8)、size は画面の高さに対する文字の大きさ(%)
-  const TELOP = {text: '', sub: '', at: 6, size: 7, look: 'band', font: 'gothic', ink: '#ffffff', band: '#000000'};
+  const TELOP = {text: '', sub: '', at: 6, size: 7, look: 'band', font: 'gothic', ink: '#ffffff', band: '#000000', anim: 'fade', time: .4};
+  // 動きのプリセット。[名前, 選んだときの秒数]
+  const ANIMS = {fade: ['フェード', .4], rise: ['浮き上がる', .5], side: ['横から入る', .6], wipe: ['左から開く', .6], open: ['帯から文字', 1], type: ['1文字ずつ', 1.2], zoom: ['ふくらむ', .4], cut: ['動きなし', .4]};
   const telop = (id, o = {}) => ({...TELOP, ...o, id});
 
   // 表計算から貼り付けた文字 -> 行と列。改行を含むセルは "..." で囲まれて届く。空の行は除く
@@ -104,6 +106,8 @@ const Core = (() => {
       if (Number.isInteger(r.at) && r.at >= 0 && r.at < 9) t.at = r.at;
       if (typeof r.size === 'number' && r.size >= 2 && r.size <= 20) t.size = r.size;
       if (['band', 'edge', 'plain'].includes(r.look)) t.look = r.look;
+      if (typeof r.anim === 'string' && Object.hasOwn(ANIMS, r.anim)) t.anim = r.anim;
+      if (typeof r.time === 'number' && r.time >= .1 && r.time <= 3) t.time = r.time;
       if (['gothic', 'mincho'].includes(r.font)) t.font = r.font;
       telops.push(t);
     }
@@ -111,6 +115,6 @@ const Core = (() => {
   }
   function load(text) { try { return clean(JSON.parse(text)); } catch { return null; } }
 
-  return {TYPES, SIZES, LIM, isMedia, time, parse, make, telop, table, guess, lines, span, pass, total, follow, level, fit, clean, load};
+  return {TYPES, ANIMS, SIZES, LIM, isMedia, time, parse, make, telop, table, guess, lines, span, pass, total, follow, level, fit, clean, load};
 })();
 if (typeof module !== 'undefined') module.exports = Core;

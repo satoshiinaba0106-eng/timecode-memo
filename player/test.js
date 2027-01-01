@@ -17,7 +17,7 @@ assert.equal(C.level(f, 0, 10), 0); assert.equal(C.level(f, 1, 10), .5); assert.
 // 収め方
 assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'contain'), [1080, 1080]); assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'cover'), [1920, 1920]); assert.deepEqual(C.fit(1920, 1080, 10, 10, 'fill'), [1920, 1080]);
 // 保存と読み込み
-const p = {kind: 'cue-player', v: 1, name: '本番', size: '1280x720', cues: [v, ...l], telops: [C.telop('t', {text: '山田 花子', sub: '講師', at: 8, look: 'edge'})]};
+const p = {kind: 'cue-player', v: 1, name: '本番', size: '1280x720', cues: [v, ...l], telops: [C.telop('t', {text: '山田 花子', sub: '講師', at: 8, look: 'edge', anim: 'open', time: 1})]};
 assert.deepEqual(C.load(JSON.stringify(p)), p);
 assert.equal(C.load('x'), null); assert.equal(C.load('{}'), null); assert.equal(C.load('null'), null);
 const bad = C.clean({...p, size: '9x9', cues: [null, {id: 'a', type: 'constructor'}, {id: '"><', type: 'color'}, {id: 'ok', type: 'color', speed: 0, vol: 'x', end: 'boom', thumb: 'http://x', color: 'red', in: 5, out: 2}, {id: 'ok', type: 'color'}]});
@@ -25,7 +25,7 @@ assert.deepEqual([bad.size, bad.cues.length], ['1920x1080', 1]);
 assert.deepEqual([bad.cues[0].speed, bad.cues[0].vol, bad.cues[0].end, bad.cues[0].thumb, bad.cues[0].color, bad.cues[0].out], [.25, 1, 'stop', '', '#000000', null]);
 // テロップがない古いプロジェクトも読める。不正な値は既定に戻す
 assert.deepEqual(C.clean({kind: 'cue-player', cues: []}).telops, []);
-assert.deepEqual(C.clean({kind: 'cue-player', cues: [], telops: [null, {id: '<'}, {id: 'a', text: 1, at: 9, size: 99, look: 'x', ink: 'red'}, {id: 'a'}]}).telops, [C.telop('a')]);
+assert.deepEqual(C.clean({kind: 'cue-player', cues: [], telops: [null, {id: '<'}, {id: 'a', text: 1, at: 9, size: 99, look: 'x', anim: 'constructor', time: 9, ink: 'red'}, {id: 'a'}]}).telops, [C.telop('a')]);
 // 表計算からの貼り付け
 const tb = C.table('氏名\t会社\t役職\r\n山田 花子\tA社\t部長\r\n\t\t\r\n"佐藤\n""太郎"""\t\t顧問\r\n\tB社\t\r\n');
 assert.deepEqual(tb, [['氏名', '会社', '役職'], ['山田 花子', 'A社', '部長'], ['佐藤\n"太郎"', '', '顧問'], ['', 'B社', '']]);

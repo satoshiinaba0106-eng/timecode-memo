@@ -134,7 +134,7 @@ function again(l) { // 繰り返し:待たせておいた2つ目に差し替え�
 let last = now();
 function step() {
   const t = now(), dt = t - last; last = t;
-  for (const s of [...shows]) { s.lv = Math.max(0, Math.min(1, s.lv + (s.on ? dt : -dt) / .4)); if (!s.on && !s.lv) shows.splice(shows.indexOf(s), 1); }
+  for (const s of [...shows]) { s.lv = Math.max(0, Math.min(1, s.lv + (s.on ? (s.a !== 'fade' && s.a !== 'cut' && shows[0] !== s ? 0 : dt / s.d) : -dt / Math.min(s.d, .6)))); if (!s.on && (!s.lv || s.a === 'cut')) shows.splice(shows.indexOf(s), 1); }
   for (const l of [...leaving]) {
     const p = (t - l.out.at) / l.out.d;
     if (p >= 1) { leaving.splice(leaving.indexOf(l), 1); dispose(l.m); continue; }
@@ -192,24 +192,49 @@ function draw() {
   if (black) return;
   leaving.forEach(drawLayer); if (live) drawLayer(live);
   g.globalCompositeOperation = 'source-over';
-  for (const s of shows) { g.globalAlpha = s.lv; g.drawImage(plate(s, stage.width, stage.height), 0, 0); }
+  for (const s of shows) drawShow(g, s, s.lv, stage.width, stage.height);
+  g.globalAlpha = 1;
 }
 
 // ---- テロップ。キューとは別の層で、映像の上に重ねる ----
 let shows = [], telSel = null, tab = 'cue';
 const telById = id => proj.telops.find(t => t.id === id), shownTel = () => shows.find(s => s.on);
 const FONT = {gothic: '"Hiragino Sans","Yu Gothic UI","Noto Sans JP",Meiryo,sans-serif', mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif'};
-function showTelop(t, auto = false) { // 出した時点の内容を写し取る。直している途中の文字を客席に見せないため
+function showTelop(t, auto = false, swap = false) { // 出した時点の内容を写し取る。直している途中の文字を客席に見せないため
   if (!t.text.trim() && !t.sub.trim()) { if (!auto) toast('文字を入れてから出してください'); return; }
-  for (const s of shows) s.on = false;
-  shows.push({t: {...t}, on: true, lv: 0, auto}); wake(); renderTel();
+  for (const s of shows) off(s, swap);
+  shows.push({t: {...t}, on: true, lv: 0, auto, ...swap ? {a: 'fade', d: .3} : {a: t.anim, d: t.time}}); // 文字を直しただけのときは、動きをやり直さず静かに入れ替える wake(); renderTel();
 }
-function hideTelop(autoOnly) { for (const s of shows) if (!autoOnly || s.auto) s.on = false; renderTel(); }
+function off(s, swap) { if (!s.on) return; s.on = false; s.from = s.lv; if (swap) { s.a = 'fade'; s.d = .3; } else { s.a = s.t.anim; s.d = s.t.time; } }
+function hideTelop(autoOnly) { for (const s of shows) if (!autoOnly || s.auto) off(s); renderTel(); }
 function plate(s, W, H) { // 1枚の透明な絵に描いておき、毎回は写すだけにする
-  if (s.cv && s.cv.width === W && s.cv.height === H) return s.cv;
-  const cv = s.cv = document.createElement('canvas'); cv.width = W; cv.height = H; drawTelop(cv.getContext('2d'), s.t, W, H); return cv;
+  if (s.art?.W === W && s.art.H === H) return s.art;
+  const [band, word, all] = [0, 0, 0].map(() => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; });
+  const box = drawTelop(word.getContext('2d'), s.t, W, H, band.getContext('2d')), x = all.getContext('2d'); x.drawImage(band, 0, 0); x.drawImage(word, 0, 0);
+  return s.art = {W, H, band, word, all, box};
 }
-function drawTelop(x, t, W, H) {
+// 進み具合 p(0〜1)の姿を描く。消えるときは同じ動きを逆にたどる
+function drawShow(x, s, p, W, H) {
+  const {band, word, all, box} = plate(s, W, H); if (!box || p <= 0 && s.a !== 'cut') return;
+  const ease = v => 1 - (1 - Math.max(0, Math.min(1, v))) ** 3, e = ease(p), {l, top, bw, bh, rows} = box, pad = bh * .1;
+  const part = (img, rects, dy = 0) => { x.save(); x.beginPath(); for (const r of rects) x.rect(...r); x.clip(); x.drawImage(img, 0, dy); x.restore(); };
+  x.save();
+  if (s.a === 'cut' || p >= 1) x.drawImage(all, 0, 0);
+  else if (s.a === 'rise') { x.globalAlpha = e; x.drawImage(all, 0, (1 - e) * H * .05); }
+  else if (s.a === 'side') x.drawImage(all, s.t.at % 3 === 2 ? (1 - e) * (W - l + pad) : (e - 1) * (l + bw + pad), 0);
+  else if (s.a === 'wipe') part(all, [[l - pad, top - pad, (bw + pad * 2) * e, bh + pad * 2]]);
+  else if (s.a === 'zoom') { const k = .85 + .15 * e, cx = l + bw / 2, cy = top + bh / 2; x.globalAlpha = e; x.translate(cx, cy); x.scale(k, k); x.drawImage(all, -cx, -cy); }
+  else if (s.a === 'open') { part(band, [[l, top, bw * ease(p / .55), bh]]); const q = ease((p - .4) / .6); x.globalAlpha = q; part(word, [[l - pad, top - pad, bw + pad * 2, bh + pad * 2]], (1 - q) * bh * .5); }
+  else if (s.a === 'type') {
+    const q = s.on ? p : s.from, n = rows.reduce((a, r) => a + r.stops.length, 0); let k = Math.floor(Math.max(0, (q - .1) / .9) * n); // 消えるときは打った所までをフェード
+    if (!s.on) x.globalAlpha = Math.min(1, p / (s.from || 1)); const ga = x.globalAlpha;
+    x.globalAlpha = ga * Math.min(1, q / .1); x.drawImage(band, 0, 0); x.globalAlpha = ga;
+    const rects = []; for (const r of rows) { const m = Math.min(k, r.stops.length); k -= m; if (m) rects.push([r.x - pad, r.y, r.stops[m - 1] + pad + (m === r.stops.length ? pad : -W / 960), r.h]); }
+    if (rects.length) part(word, rects);
+  } else { x.globalAlpha = p; x.drawImage(all, 0, 0); }
+  x.restore();
+}
+function drawTelop(x, t, W, H, bx = x) { // bx に帯、x に文字を描き、置いた場所を返す
   const rows = (s, k, w) => s.trim() ? s.trim().split('\n').map(s => ({s, k, w})) : [], all = [...rows(t.text, 1, 600), ...rows(t.sub, .55, 400)]; if (!all.length) return;
   const font = (r, px) => `${r.w} ${px * r.k}px ${FONT[t.font]}`, mx = W * .05, my = H * .06; // 端が切れる画面でも読める余白
   let px = H * t.size / 100; const band = t.look === 'band';
@@ -217,14 +242,16 @@ function drawTelop(x, t, W, H) {
   px *= Math.min(1, (W - mx * 2) / (wide() + (band ? px * 1.2 : 0)), (H - my * 2) / (high() + (band ? px * .7 : 0))); // はみ出すなら縮める
   const w = wide(), h = high(), px1 = band ? px * .6 : 0, py = band ? px * .35 : 0, bw = w + px1 * 2, bh = h + py * 2, cx = t.at % 3, cy = Math.floor(t.at / 3);
   const l = mx + (W - mx * 2 - bw) * cx / 2, top = my + (H - my * 2 - bh) * cy / 2;
-  if (band) { x.globalAlpha = .75; x.fillStyle = t.band; x.fillRect(l, top, bw, bh); x.globalAlpha = 1; }
+  if (band) { bx.globalAlpha = .75; bx.fillStyle = t.band; bx.fillRect(l, top, bw, bh); bx.globalAlpha = 1; }
   x.textAlign = ['left', 'center', 'right'][cx]; x.textBaseline = 'middle'; x.lineJoin = 'round';
-  let y = top + py;
+  let y = top + py; const out = [];
   for (const r of all) {
     const lh = px * r.k * 1.3, tx = l + px1 + w * cx / 2; x.font = font(r, px);
     if (t.look === 'edge') { x.strokeStyle = t.band; x.lineWidth = px * r.k * .18; x.strokeText(r.s, tx, y + lh / 2); }
-    x.fillStyle = t.ink; x.fillText(r.s, tx, y + lh / 2); y += lh;
+    x.fillStyle = t.ink; x.fillText(r.s, tx, y + lh / 2);
+    const ch = [...r.s], stops = ch.map((_, i) => x.measureText(ch.slice(0, i + 1).join('')).width); out.push({x: tx - stops.at(-1) * cx / 2, y, h: lh, stops}); y += lh;
   }
+  return {l, top, bw, bh, rows: out};
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const title = t => (t.text.trim() || t.sub.trim()).split('\n')[0] || '(文字なし)';
@@ -248,16 +275,18 @@ function renderTel() {
 }
 function fillTel() {
   const t = telById(telSel); if (!t) return;
-  $('tels').querySelector('[aria-current=true]')?.scrollIntoView({block: 'nearest'});
+  const box = $('tels'), cur = box.querySelector('[aria-current=true]')?.getBoundingClientRect(), br = box.getBoundingClientRect(); // 一覧の中だけを動かし、設定欄の位置は変えない
+  if (cur) box.scrollTop += Math.min(0, cur.top - br.top) + Math.max(0, cur.bottom - br.bottom);
   for (const el of telIn) { el.value = t[el.dataset.m]; if (el.type === 'range') knob(el); }
-  $('bandbox').hidden = t.look === 'plain';
+  $('bandbox').hidden = t.look === 'plain'; $('timebox').hidden = $('telplay').hidden = t.anim === 'cut'; text($('timeo'), t.time.toFixed(1) + '秒');
+  $('anims').replaceChildren(...Object.entries(C.ANIMS).map(([k, [n, d]]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.setAttribute('aria-pressed', t.anim === k); b.onclick = () => { if (t.anim !== k) { t.anim = k; t.time = d; } telChanged(); fillTel(); demo(); }; return b; }));
   $('at').replaceChildren(...['左上', '上', '右上', '左', '中央', '右', '左下', '下', '右下'].map((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', t.at === i); b.onclick = () => { t.at = i; telChanged(); fillTel(); }; return b; }));
 }
 function telChanged() { renderTel(); save(); }
 $('telform').onsubmit = e => e.preventDefault();
-$('telform').oninput = e => { const el = e.target, t = telById(telSel), k = el.dataset.m; if (!k || !t) return; t[k] = k === 'size' ? +el.value : el.value; if (k === 'size') knob(el); if (k === 'look') $('bandbox').hidden = t.look === 'plain'; telChanged(); };
+$('telform').oninput = e => { const el = e.target, t = telById(telSel), k = el.dataset.m; if (!k || !t) return; t[k] = el.type === 'range' ? +el.value : el.value; if (el.type === 'range') knob(el); if (k === 'time') { text($('timeo'), t.time.toFixed(1) + '秒'); demo(); } if (k === 'look') $('bandbox').hidden = t.look === 'plain'; telChanged(); };
 function toggleTel() { const t = telById(telSel); if (!t) return; shownTel()?.t.id === t.id ? hideTelop() : showTelop(t); }
-$('telgo').onclick = toggleTel; $('telup').onclick = () => { const s = shownTel(), t = telById(telSel); if (s && t) showTelop(t, s.auto); };
+$('telgo').onclick = toggleTel; $('telup').onclick = () => { const s = shownTel(), t = telById(telSel); if (s && t) showTelop(t, s.auto, true); };
 function addTel(o) { const t = C.telop(uid(), o); proj.telops.push(t); telSel = t.id; telChanged(); fillTel(); $('telform').querySelector('textarea').focus(); }
 $('teladd').onclick = () => addTel({...proj.telops.at(-1), text: '', sub: ''}); // 見た目は直前のものを引き継ぐ
 // 表計算からまとめて追加
@@ -277,13 +306,13 @@ $('padd').onclick = () => {
   p.telops.push(...made); telSel = made[0].id; $('paste').close(); telChanged(); fillTel();
   toast(`テロップを${made.length}枚追加しました`, () => { if (proj !== p) return; if (made.some(t => shownTel()?.t.id === t.id)) return toast('表示中のテロップがあるため、取り消せません'); p.telops = p.telops.filter(t => !made.includes(t)); telChanged(); fillTel(); });
 };
-// 見た目だけを全部にそろえる。文字は変えず、表示中のものは「反映」を押すまでそのまま
-const LOOK = ['at', 'size', 'look', 'font', 'ink', 'band'], look = t => Object.fromEntries(LOOK.map(k => [k, t[k]]));
+// 見た目と動きを全部にそろえる。文字は変えず、表示中のものは「反映」を押すまでそのまま
+const LOOK = ['at', 'size', 'look', 'font', 'ink', 'band', 'anim', 'time'], look = t => Object.fromEntries(LOOK.map(k => [k, t[k]]));
 $('telall').onclick = () => {
   const p = proj, l = look(telById(telSel)), old = p.telops.filter(t => !same(look(t), l)).map(t => [t, look(t)]);
   for (const [t] of old) Object.assign(t, l);
   telChanged(); const on = shownTel(), wait = on && old.some(([t]) => t.id === on.t.id);
-  toast(`ほかの${old.length}枚を同じ見た目にしました${wait ? '。表示中の1枚は、選んで「直した内容を反映」を押すと変わります' : ''}`, () => { if (proj !== p) return; for (const [t, o] of old) Object.assign(t, o); telChanged(); fillTel(); });
+  toast(`ほかの${old.length}枚を同じ見た目と動きにしました${wait ? '。表示中の1枚は、選んで「直した内容を反映」を押すと変わります' : ''}`, () => { if (proj !== p) return; for (const [t, o] of old) Object.assign(t, o); telChanged(); fillTel(); });
 };
 $('teldup').onclick = () => addTel(telById(telSel));
 function removeTel() {
@@ -292,12 +321,15 @@ function removeTel() {
   toast(`「${title(t)}」を削除しました`, () => { if (proj !== p) return; p.telops.splice(i, 0, t); telSel = t.id; telChanged(); fillTel(); });
 }
 $('teldel').onclick = removeTel;
-const tx = $('telview').getContext('2d', {alpha: false}); let telKey, telArt;
+const tx = $('telview').getContext('2d', {alpha: false}); let telKey, telArt, demoAt = -99;
+const demo = () => demoAt = now(); $('telplay').onclick = demo; // 見本:出る→1秒見せる→消える→元に戻る
 function paintTel() { // 仕上がりの確認。出力とは別に、直した内容をすぐ映す
   const t = telById(telSel); if (tab !== 'tel' || !t) return;
   const v = $('telview'), h = Math.round(640 * stage.height / stage.width); if (v.height !== h) v.height = h;
   const k = JSON.stringify(t) + h; if (k !== telKey) { telKey = k; telArt = {t}; }
-  tx.fillStyle = '#5a5a5a'; tx.fillRect(0, 0, 640, h); tx.drawImage(plate(telArt, 640, h), 0, 0);
+  tx.fillStyle = '#5a5a5a'; tx.fillRect(0, 0, 640, h); 
+  const u = now() - demoAt, d = t.time, o = Math.min(d, .6), v2 = u < d ? u / d : u < d + 1 ? 1 : u < d + 1 + o ? 1 - (u - d - 1) / o : u < d + 1.4 + o ? 0 : 1;
+  Object.assign(telArt, {a: t.anim, on: u < d + 1, from: 1}); if (v2 || t.anim === 'cut') drawShow(tx, telArt, v2, 640, h);
 }
 
 const outs = new Set(), timers = new Set();
