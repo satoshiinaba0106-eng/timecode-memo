@@ -62,7 +62,7 @@ header #title{background:none;width:280px;font-weight:600}header #title:hover,he
 
 /* キュー一覧 */
 #listbox{grid-column:1;display:flex;flex-direction:column;overflow:hidden}
-.bar{display:flex;gap:4px;align-items:center;padding:0 12px 6px 20px}.bar h2{margin-right:8px}
+.bar{display:flex;gap:4px;align-items:center;padding:0 12px 6px 20px}.bar h2{margin-right:8px}.bar .gap{width:12px}.rep{color:var(--dim)}.rep[aria-pressed=true]{background:var(--ink);color:#1e1e1e;font-weight:600}
 #list{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 12px 40px}
 #list li{display:grid;grid-template-columns:22px 64px minmax(0,1fr) auto 76px 48px;gap:14px;align-items:center;padding:6px 12px 6px 8px;border-radius:6px;cursor:default;user-select:none;-webkit-user-select:none;position:relative;overflow:hidden}
 #list li>*{position:relative}
@@ -114,7 +114,7 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
 #rows{list-style:none;margin:12px 0 0;padding:4px 14px;max-height:220px;overflow-y:auto;background:var(--bg);border-radius:6px}#rows li{display:grid;grid-template-columns:2fr 3fr;gap:16px;padding:5px 0;align-items:baseline}#rows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #paste .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}#padd{background:var(--ink);color:#1e1e1e;font-weight:600}
 @media (max-width:1180px){#deck{grid-template-columns:minmax(200px,32%) minmax(0,1fr) 150px;gap:20px}.keys .box{min-width:88px}#left{font-size:52px}}
-@media (max-width:900px){body{display:block;overflow:auto;height:auto}#insp{border-radius:0}#list{max-height:60vh}#empty{min-height:240px}header{flex-wrap:wrap}#deck{grid-template-columns:minmax(0,1fr) 150px}#deck>:nth-child(2){grid-column:1/-1;grid-row:2}#list li{grid-template-columns:20px 64px minmax(0,1fr) 62px 44px;gap:10px}.after{display:none}}
+@media (max-width:900px){body{display:block;overflow:auto;height:auto}#insp{border-radius:0}#list{max-height:60vh}#empty{min-height:240px}header,.bar{flex-wrap:wrap}#deck{grid-template-columns:minmax(0,1fr) 150px}#deck>:nth-child(2){grid-column:1/-1;grid-row:2}#list li{grid-template-columns:20px 64px minmax(0,1fr) 62px 44px;gap:10px}.after{display:none}}
 </style>
 </head>
 <body class="blank">
@@ -145,7 +145,7 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
   <div id="nextbox"><div id="nextpic"></div><div id="nextname"></div><button id="go">GO</button></div>
 </section>
 <section id="listbox" aria-label="キュー一覧">
-  <div class="bar" id="listbar"><h2>キュー</h2><span id="sum" class="dim"></span><span class="sp"></span><button id="addcolor">単色を追加</button><button id="addfile">ファイルを追加</button></div>
+  <div class="bar" id="listbar"><h2>キュー</h2><span id="sum" class="dim"></span><span class="sp"></span><button id="rone" class="rep" aria-pressed="false" title="いま出ているキューを繰り返す">シングルリピート</button><button id="rall" class="rep" aria-pressed="false" title="最後まで行ったら先頭に戻る">オールリピート</button><span class="gap"></span><button id="addcolor">単色を追加</button><button id="addfile">ファイルを追加</button></div>
   <div id="relink" hidden><span id="lost"></span><button id="grant">読み込みを許可</button><button id="find">ファイルを選び直す</button></div>
   <div id="empty"><p>動画・静止画・音声を、ここにドラッグ</p><button id="first" class="box">ファイルを選ぶ</button></div>
   <ol id="list"></ol>
@@ -218,7 +218,7 @@ dialog{border:0;border-radius:12px;background:var(--side);color:var(--ink);paddi
   <div class="opt" id="popt" hidden><label>大きい文字にする列<select id="pcol"></select></label><label><input type="checkbox" id="phead">1行目は見出し</label></div>
   <ol id="rows" hidden aria-label="追加される内容"></ol>
   <div class="foot"><button id="pcancel">やめる</button><button id="padd" disabled>追加</button></div></dialog>
-<dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>T</kbd></dt><dd>選んだテロップを出す・消す</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキュー(テロップの欄ではテロップ)を削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
+<dialog id="keys"><h2>キー操作</h2><dl><dt><kbd>Enter</kbd></dt><dd>GO(「次」のキューを出す)</dd><dt><kbd>Space</kbd></dt><dd>再生・一時停止</dd><dt><kbd>Esc</kbd></dt><dd>1秒でフェード停止。もう一度押すとすぐ停止</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>「次」のキューを選ぶ</dd><dt><kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>選んだキューの順番を入れ替える</dd><dt><kbd>R</kbd></dt><dd>リピートを切り替える(シングル、オール、なし)</dd><dt><kbd>L</kbd></dt><dd>ループを抜ける</dd><dt><kbd>T</kbd></dt><dd>選んだテロップを出す・消す</dd><dt><kbd>B</kbd></dt><dd>暗転(再生は続く)</dd><dt><kbd>Delete</kbd></dt><dd>選んだキュー(テロップの欄ではテロップ)を削除</dd></dl><form method="dialog"><button>閉じる</button></form></dialog>
 <input type="file" id="pick" multiple hidden><input type="file" id="pickproj" accept=".cueplayer,.json" hidden>
 <script src="core.js"></script>
 <script src="app.js"></script>

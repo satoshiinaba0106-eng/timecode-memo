@@ -11,13 +11,17 @@ assert.deepEqual(C.span({...v, out: 99}), {a: 5, b: 20}); assert.equal(C.total(C
 // 自動で続くキュー
 const l = [C.make('a', 'color', {end: 'next'}), C.make('b', 'color', {end: 'goto', goto: 'a'}), C.make('c', 'color', {end: 'next'})];
 assert.equal(C.follow(l, l[0]), l[1]); assert.equal(C.follow(l, l[1]), l[0]); assert.equal(C.follow(l, l[2]), null); assert.equal(C.follow(l, {...l[1], goto: 'x'}), null); assert.equal(C.follow(l, v), null);
+// オールリピート:先頭へ戻る、使えないものは飛ばす、明示の指定は守る
+const q = [C.make('a', 'color'), C.make('b', 'color'), C.make('c', 'color', {end: 'hold'}), C.make('d', 'color', {end: 'goto', goto: 'b'})];
+assert.equal(C.follow(q, q[0]), null); assert.equal(C.follow(q, q[0], true), q[1]); assert.equal(C.follow(q, q[2], true), null); assert.equal(C.follow(q, q[3], true), q[1]);
+assert.equal(C.follow(q, q[0], true, x => x.id !== 'b'), q[2]); assert.equal(C.follow(l, l[2], true), l[0]); assert.equal(C.follow([q[0]], q[0], true), q[0]); assert.equal(C.follow(q, q[0], true, () => false), null);
 // フェード
 const f = {fadeIn: 2, fadeOut: 4};
 assert.equal(C.level(f, 0, 10), 0); assert.equal(C.level(f, 1, 10), .5); assert.equal(C.level(f, 5, 10), 1); assert.equal(C.level(f, 5, 1), .25); assert.equal(C.level(f, 0, 10, true), 1); assert.equal(C.level({}, 0, 0), 1);
 // 収め方
 assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'contain'), [1080, 1080]); assert.deepEqual(C.fit(1920, 1080, 1000, 1000, 'cover'), [1920, 1920]); assert.deepEqual(C.fit(1920, 1080, 10, 10, 'fill'), [1920, 1080]);
 // 保存と読み込み
-const p = {kind: 'cue-player', v: 1, name: '本番', size: '1280x720', cues: [v, ...l], telops: [C.telop('t', {text: '山田 花子', sub: '講師', at: 8, look: 'edge', anim: 'open', time: 1})]};
+const p = {kind: 'cue-player', v: 1, name: '本番', size: '1280x720', cues: [v, ...l], telops: [C.telop('t', {text: '山田 花子', sub: '講師', at: 8, look: 'edge', anim: 'open', time: 1})], repeat: 'all'};
 assert.deepEqual(C.load(JSON.stringify(p)), p);
 assert.equal(C.load('x'), null); assert.equal(C.load('{}'), null); assert.equal(C.load('null'), null);
 const bad = C.clean({...p, size: '9x9', cues: [null, {id: 'a', type: 'constructor'}, {id: '"><', type: 'color'}, {id: 'ok', type: 'color', speed: 0, vol: 'x', end: 'boom', thumb: 'http://x', color: 'red', in: 5, out: 2}, {id: 'ok', type: 'color'}]});

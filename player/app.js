@@ -58,9 +58,20 @@ function forget(id) { const m = ready.get(id); if (m) { ready.delete(id); dispos
 // 次に使うものだけを待たせる
 function stock() {
   const want = new Set([nextId]);
-  if (live) { const f = C.follow(cues(), live.cue); if (f) want.add(f.id); if (live.more > 0 && C.isMedia(live.cue)) want.add(live.cue.id); }
+  if (live) { const f = followOf(live.cue); if (f) want.add(f.id); if (loops(live) && C.isMedia(live.cue)) want.add(live.cue.id); }
   for (const id of ready.keys()) if (!want.has(id) && id !== pending) forget(id);
   for (const id of want) { const c = byId(id); if (c && (c.type === 'color' || urls.has(id))) prepare(c); }
+}
+
+// ---- リピート ----
+const usable = c => c.type === 'color' || urls.has(c.id) && !errs.has(c.id);
+const followOf = c => C.follow(cues(), c, proj.repeat === 'all', usable);
+const loops = l => l.more > 0 || proj.repeat === 'one'; // まだ頭に戻って繰り返すか
+function showRepeat() { $('rone').setAttribute('aria-pressed', proj.repeat === 'one'); $('rall').setAttribute('aria-pressed', proj.repeat === 'all'); }
+function setRepeat(r) {
+  proj.repeat = r; showRepeat();
+  if (live && !nextId) nextId = (followOf(live.cue) || C.after(cues(), live.cue, r === 'all', usable))?.id || null;
+  renderList(); stock(); save();
 }
 
 // ---- 送出 ----
@@ -90,7 +101,7 @@ async function go(c) {
   else { live && dispose(live.m); clearLeaving(); }
   live = l; if (l.on) run(l);
   const tl = telById(c.telop); tl ? showTelop(tl, true) : hideTelop(true);
-  const i = cues().indexOf(c), f = C.follow(cues(), c) || cues()[i + 1];
+  const f = followOf(c) || C.after(cues(), c, proj.repeat === 'all', usable);
   nextId = f?.id || null; // 最後まで来たら空にし、押し間違いで出し直さない
   stock(); step(); renderList(); return true;
 }
@@ -124,7 +135,7 @@ function seek(t) {
   l.past = Math.max(l.past, l.cue.fadeIn);
 }
 function again(l) { // 繰り返し:待たせておいた2つ目に差し替え、つなぎ目を空けない
-  if (isFinite(l.more)) l.more--;
+  if (isFinite(l.more) && l.more > 0 && proj.repeat !== 'one') l.more--;
   if (!C.isMedia(l.cue)) { l.t = 0; return; }
   const m = ready.get(l.cue.id);
   if (m?.ok) { ready.delete(l.cue.id); wire(m); m.gain.gain.value = l.m.gain.gain.value; const old = l.m; l.m = m; run(l); dispose(old); stock(); }
@@ -143,19 +154,19 @@ function step() {
   }
   const l = live; if (!l) return;
   if (l.on && !l.held) { l.past += dt; if (!C.isMedia(l.cue)) l.t += dt; }
-  const {b} = C.span(l.cue), left = (b - pos(l)) / rate(l), f = l.more ? null : C.follow(cues(), l.cue);
+  const {b} = C.span(l.cue), left = (b - pos(l)) / rate(l), f = loops(l) ? null : followOf(l.cue);
   if (C.isMedia(l.cue) && l.m.el.playbackRate !== l.cue.speed) l.m.el.playbackRate = l.cue.speed;
   if (l.on && !l.held && !(l.m.el?.seeking)) {
     const over = left <= .003 || l.m.el?.ended;
-    if (over && l.more > 0) { again(l); return; }
+    if (over && loops(l)) { again(l); return; }
     if (f && !l.asked && (over || left <= Math.min(f.xfade, C.pass(l.cue) / 2))) {
       l.asked = true; go(f).then(ok => { if (!ok && live === l && pending === null) l.held = true; });
       if (live !== l) return;
     } else if (over && !f) { if (l.cue.end === 'stop' || l.cue.end === 'next') return stop(0); l.held = true; }
-    if (over && !l.more) l.m.el?.pause?.();
+    if (over) l.m.el?.pause?.();
   }
   const xp = l.x ? Math.min(1, (t - l.x.at) / l.x.d) : 1;
-  l.lv = xp * C.level(l.cue, l.past, l.more ? Infinity : Math.max(0, (b - pos(l)) / rate(l)), l.skipIn);
+  l.lv = xp * C.level(l.cue, l.past, loops(l) ? Infinity : Math.max(0, (b - pos(l)) / rate(l)), l.skipIn);
   gain(l);
 }
 function gain(l) { if (l.m.gain) l.m.gain.gain.setTargetAtTime((l.x || l.out ? Math.sqrt(l.lv) : l.lv) * l.cue.vol, ac.currentTime, .008); }
@@ -385,14 +396,14 @@ function paint() {
   const v = $('view'), vh = Math.round(960 * stage.height / stage.width); if (v.height !== vh) v.height = vh;
   vx.drawImage(stage, 0, 0, v.width, v.height); paintTel();
   const l = live, {a, b} = l ? C.span(l.cue) : {a: 0, b: 0}, p = l ? pos(l) : 0, left = l ? Math.max(0, (b - p) / rate(l)) : 0;
-  const st = testing ? 'テスト表示中' : black ? '暗転中' : pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
+  const st = testing ? 'テスト表示中' : black ? '暗転中' : pending ? '準備中' : !l ? '停止中' : l.held ? '終わりで停止' : !l.on ? '一時停止' : proj.repeat === 'one' ? 'リピート中' : l.more ? (isFinite(l.more) ? `再生中(あと${l.more}回)` : 'ループ中') : '再生中';
   text($('state'), st); $('state').className = l?.on && !l.held ? 'on' : '';
   text($('nowname'), l ? l.cue.name : ''); const rem = C.time(left); text($('left'), rem);
-  const soon = !!l && l.on && !l.more && left <= 10; $('left').className = soon ? 'soon' : l ? '' : 'idle'; document.body.classList.toggle('onair', !!l && !black && !testing);
+  const soon = !!l && l.on && !loops(l) && left <= 10; $('left').className = soon ? 'soon' : l ? '' : 'idle'; document.body.classList.toggle('onair', !!l && !black && !testing);
   text($('past'), C.time((p - a) / (l ? rate(l) : 1))); text($('all'), l ? C.time((b - a) / rate(l)) : C.time(0));
   const n = byId(nextId); showNext(n);
   $('seek').disabled = !l || !isFinite(b); if (!seeking) $('seek').value = l && isFinite(b) ? (p - a) / (b - a || 1) : 0; knob($('seek'));
-  text($('play'), l?.on && !l.held ? '一時停止' : '再生'); $('unloop').hidden = !l?.more; $('go').disabled = !n;
+  text($('play'), l?.on && !l.held ? '一時停止' : '再生'); $('unloop').hidden = !l || !loops(l); $('go').disabled = !n;
   const row = l && $('list').querySelector('.live .fill'); if (row) row.style.width = isFinite(b) ? (p - a) / (b - a || 1) * 100 + '%' : 0;
   const same = l && sel === l.cue.id && C.isMedia(l.cue); $('run').hidden = !same; if (same) $('run').style.left = p / l.cue.dur * 100 + '%';
   if (meter) { meter.getFloatTimeDomainData(meterBuf); let k = 0; for (const s of meterBuf) k = Math.max(k, Math.abs(s)); const db = k ? 20 * Math.log10(k) : -60; $('meter').firstElementChild.style.width = Math.max(0, Math.min(100, -db / 60 * 100)) + '%'; }
@@ -571,7 +582,7 @@ async function flush() {
     tx.objectStore('kv').put({proj, handles: keep}, 'last'); await new Promise((r, j) => { tx.oncomplete = r; tx.onabort = tx.onerror = () => j(tx.error); }); }
   catch { if (!warned) { warned = true; toast('この端末に自動保存できません。「保存」でファイルに残してください'); } }
 }
-function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); shows = []; telSel = null; renderList(); inspect(); renderTel(); fillTel(); }
+function use(p) { stop(0); for (const id of [...ready.keys()]) forget(id); for (const u of urls.values()) URL.revokeObjectURL(u); for (const m of [files, handles, urls, errs, waves]) m.clear(); proj = p; sel = nextId = p.cues[0]?.id || null; $('title').value = p.name; $('size').value = p.size; resize(); shows = []; telSel = null; showRepeat(); renderList(); inspect(); renderTel(); fillTel(); }
 function resize() { const [w, h] = proj.size.split('x').map(Number); stage.width = w; stage.height = h; }
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(proj, null, 1)], {type: 'application/json'})); a.download = (proj.name || 'プロジェクト').replace(/[\\/:*?"<>|]/g, '_') + '.cueplayer'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('キューの並びと設定を保存しました。素材のファイルは含まれません'); };
 $('open').onclick = () => { if (live) return toast('再生中は開けません。先に停止してください'); $('pickproj').click(); };
@@ -611,7 +622,8 @@ document.ondrop = async e => {
 // ---- 操作 ----
 $('go').onclick = () => go(byId(nextId)); $('play').onclick = toggle; $('stop').onclick = panic; $('rew').onclick = () => live && seek(C.span(live.cue).a);
 for (const b of document.querySelectorAll('[data-tail]')) b.onclick = () => { if (!live) return; const e = C.span(live.cue).b; if (isFinite(e)) seek(e - b.dataset.tail * rate(live)); };
-const unloop = () => { if (live) { live.more = 0; stock(); } }; $('unloop').onclick = unloop;
+const unloop = () => { if (live) { live.more = 0; proj.repeat === 'one' ? setRepeat('none') : stock(); } };
+$('rone').onclick = () => setRepeat(proj.repeat === 'one' ? 'none' : 'one'); $('rall').onclick = () => setRepeat(proj.repeat === 'all' ? 'none' : 'all'); $('unloop').onclick = unloop;
 const blackout = () => { black = !black; $('black').setAttribute('aria-pressed', black); }; $('black').onclick = blackout;
 $('test').onclick = $('testoff').onclick = () => { testing = !testing; $('test').setAttribute('aria-pressed', testing); $('testoff').hidden = !testing; };
 $('menu').onclick = e => { if (e.target.closest('button')) $('menu').hidePopover(); };
@@ -632,7 +644,7 @@ function onkey(e) {
   if (e.repeat && !k.startsWith('Arrow')) return e.preventDefault(); // 押しっぱなしで二重に進めない
   if (k === ' ') toggle(); else if (k === 'Enter') go(byId(nextId)); else if (k === 'Escape') panic();
   else if ((k === 'ArrowUp' || k === 'ArrowDown') && t.type !== 'range') { const d = k === 'ArrowUp' ? -1 : 1; if (e.altKey) { if (cues()[i + d]) move(sel, d < 0 ? i - 1 : i + 2); } else { const c = cues()[Math.max(0, Math.min(cues().length - 1, i + d))]; if (c) pickCue(c.id, true); } }
-  else if (k === 'l' || k === 'L') unloop(); else if (k === 'b' || k === 'B') blackout(); else if (k === 't' || k === 'T') toggleTel(); else if (k === 'Delete' || k === 'Backspace') tab === 'tel' ? removeTel() : remove(); else return;
+  else if (k === 'l' || k === 'L') unloop(); else if (k === 'b' || k === 'B') blackout(); else if (k === 'r' || k === 'R') setRepeat({none: 'one', one: 'all', all: 'none'}[proj.repeat]); else if (k === 't' || k === 'T') toggleTel(); else if (k === 'Delete' || k === 'Backspace') tab === 'tel' ? removeTel() : remove(); else return;
   e.preventDefault();
 }
 document.addEventListener('keydown', onkey);

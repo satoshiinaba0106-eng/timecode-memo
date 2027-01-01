@@ -55,9 +55,16 @@ const Core = (() => {
   const pass = c => { const {a, b} = span(c); return (b - a) / (isMedia(c) ? c.speed : 1); }; // 1回分の実時間
   const total = c => c.loop ? pass(c) * c.loop : Infinity;
 
-  // 終わったあとに自動で始まるキュー
-  function follow(list, c) {
-    if (c.end === 'next') return list[list.findIndex(x => x.id === c.id) + 1] || null;
+  // c の次のキュー。all なら最後の次は先頭に戻り、使えない(ok でない)ものは飛ばす
+  function after(list, c, all, ok = () => true) {
+    const i = list.findIndex(x => x.id === c.id);
+    if (!all) return list[i + 1] || null;
+    for (let n = 1; n <= list.length; n++) { const x = list[(i + n) % list.length]; if (ok(x)) return x; }
+    return null;
+  }
+  // 終わったあとに自動で始まるキュー。オールリピート中は「停止」でも次へ進む(「最後の絵で止める」は明示の指定なので守る)
+  function follow(list, c, all, ok) {
+    if (c.end === 'next' || all && c.end === 'stop') return after(list, c, all, ok);
     if (c.end === 'goto') return list.find(x => x.id === c.goto) || null;
     return null;
   }
@@ -111,10 +118,10 @@ const Core = (() => {
       if (['gothic', 'mincho'].includes(r.font)) t.font = r.font;
       telops.push(t);
     }
-    return {kind: 'cue-player', v: 1, name: typeof p.name === 'string' ? p.name.slice(0, 200) : '', size: SIZES.includes(p.size) ? p.size : SIZES[0], cues, telops};
+    return {kind: 'cue-player', v: 1, name: typeof p.name === 'string' ? p.name.slice(0, 200) : '', size: SIZES.includes(p.size) ? p.size : SIZES[0], cues, telops, repeat: ['one', 'all'].includes(p.repeat) ? p.repeat : 'none'};
   }
   function load(text) { try { return clean(JSON.parse(text)); } catch { return null; } }
 
-  return {TYPES, ANIMS, SIZES, LIM, isMedia, time, parse, make, telop, table, guess, lines, span, pass, total, follow, level, fit, clean, load};
+  return {TYPES, ANIMS, SIZES, LIM, isMedia, time, parse, make, telop, table, guess, lines, span, pass, total, after, follow, level, fit, clean, load};
 })();
 if (typeof module !== 'undefined') module.exports = Core;
